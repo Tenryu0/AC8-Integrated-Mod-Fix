@@ -92,11 +92,13 @@ def write_archive(output, pinned_files):
 
 
 def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC8 Integrated.exe',
-          powershell='powershell.exe', vc_redist=None):
+          powershell='powershell.exe', vc_redist=None, external_runtime=False):
     subprocess.run([sys.executable, str(REPO / 'scripts/generate-hud-theme.py'), '--check'], check=True)
     version = json.loads((REPO / 'version.json').read_text(encoding='utf-8'))
     runtime = json.loads((REPO / 'runtime-dependencies.json').read_text(encoding='utf-8'))
     redistributable = runtime['visual_cpp_redistributable']
+    if external_runtime and vc_redist is not None:
+        raise ValueError('The external-runtime package uses the system Microsoft runtime')
     for entry in runtime['files']:
         source = runtime_root / entry['path']
         if not source.is_file() or source.stat().st_size != entry['bytes'] or sha(source) != entry['sha256']:
@@ -125,16 +127,20 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
 
         payload = staged / 'payload'
         pinned_files = {}
+        runtime_targets = []
         for entry in runtime['files']:
             target = payload / entry['path']
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(runtime_root / entry['path'], target)
             pinned_files[target] = entry['sha256']
+            runtime_targets.append(target)
         if vc_redist is not None:
             target = staged / redistributable['path']
             target.parent.mkdir()
             shutil.copy2(vc_redist, target)
             pinned_files[target] = redistributable['sha256']
+        if external_runtime:
+            shutil.copy2(REPO / 'runtime-dependencies.json', staged / 'runtime-dependencies.json')
         dll = payload / MODULE_PATH
         shutil.copy2(native_dll, dll)
         shutil.copy2(launcher_exe, staged / 'AC8 Integrated.exe')
@@ -162,11 +168,14 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
         ]
         write_json(staged / 'payload-manifest.json', manifest)
         write_json(staged / 'package-info.json', dict(
-            version, native_sha256=native_digest,
+            version, native_sha256=native_digest, external_runtime=external_runtime,
             visual_cpp_runtime=dict(redistributable, bundled=vc_redist is not None),
         ))
         subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
                         str(staged / 'Check-Package.ps1'), '-PackageRoot', str(staged)], check=True)
+        if external_runtime:
+            for target in runtime_targets:
+                target.unlink()
         staged_archive = write_archive(staged, pinned_files)
         digest = sha(staged_archive)
         staged.rename(output)
@@ -174,7 +183,7 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
     archive_checksum.write_text(f'{digest}  {archive.name}\n', encoding='utf-8', newline='\n')
     return {'archive': str(archive), 'bytes': archive.stat().st_size, 'sha256': digest,
             'payload_files': len(manifest), 'native_sha256': native_digest,
-            'vc_redist_bundled': vc_redist is not None}
+            'vc_redist_bundled': vc_redist is not None, 'external_runtime': external_runtime}
 
 
 if __name__ == '__main__':
@@ -186,6 +195,8 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, default=REPO / f'dist/AC8-Integrated-Mod-v{version}-Portable')
     parser.add_argument('--powershell', default='powershell.exe', help='PowerShell executable for the package check')
     parser.add_argument('--vc-redist', type=Path, help='unmodified pinned Microsoft Visual C++ x64 Redistributable')
+    parser.add_argument('--external-runtime', action='store_true',
+                        help='exclude upstream binaries from the ZIP and provision them from their official release')
     args = parser.parse_args()
     print(json.dumps(build(args.runtime_root.resolve(), args.native_dll.resolve(), args.output.resolve(),
-                           args.launcher_exe.resolve(), args.powershell, args.vc_redist), indent=2))
+                           args.launcher_exe.resolve(), args.powershell, args.vc_redist, args.external_runtime), indent=2))

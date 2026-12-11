@@ -35,7 +35,7 @@ Windows 自带的 Windows PowerShell 5.1 与 WPF 即可运行界面；普通使�
 
 这是 WPF 原生控件适配：配色、表面层级、5/6px 控件与面板圆角、字号、控件边界、选中与键盘焦点状态来自 Kit；操作逻辑仍使用本项目的安装、启动与清理核心。默认深色，可点击右上角切换浅色。清理确认框也使用同一主题；文件选择器与系统窗口边框遵循 Windows。
 
-`ui/creeperux/SOURCE.json` 记录来源及令牌哈希；令牌快照随包保存。Chakra Petch SemiBold 和 Share Tech Mono 从 Kit 的 WOFF2 无损解码为 WPF 可加载的 TTF，保留字体名称、字形及 SIL OFL 许可；中文使用系统字体回退。包内不需要安装字体。
+`ui/creeperux/SOURCE.json` 记录设计令牌和字体来源。Chakra Petch SemiBold 来自套件 WOFF2 的 TTF 转换。Share Tech Mono 使用 Google Fonts 发布的原始 TTF，保留原字体名称和版权声明。两款字体均随包附有 SIL OFL 许可，WPF 从包内加载。中文使用系统字体回退。 [Share Tech Mono 源文件](https://github.com/google/fonts/tree/1b86e1e716445daccc346253911955073b0d254a/ofl/sharetechmono)
 
 高对比度模式使用 Windows 系统颜色；减少动画时不使用不确定进度动画。真实游戏运行与多显示器 DPI 体验仍待玩家验收。此版本仅为本地预览，未推送或发布到 GitHub。
 

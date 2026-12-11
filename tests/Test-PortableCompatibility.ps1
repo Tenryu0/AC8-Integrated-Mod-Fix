@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$PackageRoot)
+﻿param([Parameter(Mandatory=$true)][string]$PackageRoot,[string]$RuntimeArchive)
 $ErrorActionPreference='Stop'
 
 $releaseVersion='2.5.3-26581806-unofficial-r1'
@@ -31,8 +31,7 @@ function Assert-PristineGame {
  if(Test-Path -LiteralPath (Join-Path $package 'active-session.json')){throw 'Session state was not retired.'}
 }
 
-# Validate the distributable before adding any mutable settings to its temporary copy.
-& (Join-Path $source 'Check-Package.ps1') -PackageRoot $source
+# Validate the pristine distributable before preparing external runtime or adding settings.
 $metadataPath=Join-Path $source 'package-info.json'
 $metadata=Get-Content -LiteralPath $metadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if($metadata.version -ne $releaseVersion -or $metadata.release_channel -ne 'unofficial-portable' -or
@@ -81,6 +80,53 @@ foreach($key in 'LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)','SteamAppId','
 try {
  New-Item -ItemType Directory -Path $win64,$saveHome -Force | Out-Null
  Copy-Item -LiteralPath $source -Destination $package -Recurse
+ if($metadata.external_runtime -eq $true){
+  if(!$RuntimeArchive){throw 'Supply -RuntimeArchive with the official pinned UE4SS archive for this package.'}
+  $runtime=Get-Content -LiteralPath (Join-Path $package 'runtime-dependencies.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+  $expectedRuntimePaths=@('payload/Game/Binaries/Win64/dwmapi.dll','payload/Game/Binaries/Win64/ue4ss/UE4SS.dll')
+  if($runtime.files.Count -ne 2 -or (Compare-Object $expectedRuntimePaths @($runtime.files | ForEach-Object {'payload/'+$_.path}))){
+   throw 'Wrong external runtime paths.'
+  }
+  foreach($name in $expectedRuntimePaths){
+   if($listed.Contains($name) -or (Test-Path -LiteralPath (Join-Path $package $name))){throw "Bundled external runtime file $name."}
+  }
+  if((Get-RealDigest $RuntimeArchive) -ne $runtime.upstream_archive.sha256){throw 'Official runtime test archive hash mismatch.'}
+  $prepareRuntime=Join-Path $package 'Prepare-Runtime.ps1'
+  $checkPackage=Join-Path $package 'Check-Package.ps1'
+  Assert-Refusal {& $checkPackage -PackageRoot $package} -Code RUNTIME_REQUIRED
+  $corruptArchive=Join-Path $fixture 'corrupt-runtime.zip'
+  [IO.File]::WriteAllText($corruptArchive,'Corrupt archive fixture.')
+  Assert-Refusal {& $prepareRuntime -PackageRoot $package -ArchivePath $corruptArchive} 'SHA.?256|digest|hash'
+  foreach($name in $expectedRuntimePaths){
+   if(Test-Path -LiteralPath (Join-Path $package $name)){throw 'Rejected archive staged an external runtime file.'}
+  }
+  & $prepareRuntime -PackageRoot $package -ArchivePath $RuntimeArchive
+  & $prepareRuntime -PackageRoot $package
+  foreach($entry in $runtime.files){
+   $path=Join-Path $package ('payload/'+$entry.path)
+   if((Get-RealDigest $path) -ne $entry.sha256 -or (Get-Item -LiteralPath $path).Length -ne $entry.bytes){
+    throw "Unverified prepared runtime file $($entry.path)."
+   }
+  }
+  $added=@(Get-ChildItem -LiteralPath $package -Force -File -Recurse | ForEach-Object {
+   $name=$_.FullName.Substring($package.Length+1).Replace('\','/')
+   if($name -ne 'FILES.sha256' -and !$listed.Contains($name)){$name}
+  })
+  if($added.Count -ne 2 -or (Compare-Object $expectedRuntimePaths $added)){throw 'Runtime preparation wrote extra files.'}
+  foreach($row in Get-Content -LiteralPath $checksumFile -Encoding UTF8){
+   $digest,$name=$row -split '  ',2
+   if((Get-RealDigest (Join-Path $package $name)) -ne $digest){throw "Runtime preparation modified packaged file $name."}
+  }
+  $preparedLoader=Join-Path $package $expectedRuntimePaths[0]
+  $preparedBytes=[IO.File]::ReadAllBytes($preparedLoader)
+  [IO.File]::AppendAllText($preparedLoader,'Tampered fixture bytes.')
+  $tamperedRuntime=Get-RealDigest $preparedLoader
+  Assert-Refusal {& $prepareRuntime -PackageRoot $package -ArchivePath $RuntimeArchive} 'SHA.?256|digest|hash'
+  if((Get-RealDigest $preparedLoader) -ne $tamperedRuntime){throw 'Preparation silently replaced a changed runtime DLL.'}
+  [IO.File]::WriteAllBytes($preparedLoader,$preparedBytes)
+  Write-Host 'PASS official runtime required, prepared from verified archive, idempotent, tamper refusal and immutable checksums'
+ }
+ & (Join-Path $package 'Check-Package.ps1') -PackageRoot $package
  [IO.File]::WriteAllText($exe,'Executable fixture, never run.')
  [IO.File]::WriteAllText($steam,'Steam fixture, never run.')
  [IO.File]::WriteAllBytes($save,[byte[]](0,64,255,1,128))
@@ -105,6 +151,7 @@ try {
  function Invoke-WebRequest {$fixtureState.NetworkAttempts++;throw 'Fixture must not contact an update service.'}
  function Invoke-RestMethod {$fixtureState.NetworkAttempts++;throw 'Fixture must not contact an update service.'}
  . (Join-Path $package 'Gui-Core.ps1')
+ function Read-Host {param($Prompt) return ('"'+$exe+'"')}
  foreach($build in $gameDigests.Keys){
   $fixtureState.GameDigest=$gameDigests[$build]
   if((Get-AC8GameBuild $exe) -ne $build){throw "Supported build $build was rejected."}
@@ -112,10 +159,10 @@ try {
  $fixtureState.GameDigest='0'*64
  if($null -ne (Get-AC8GameBuild $exe) -or $null -ne (Get-AC8GameBuild (Join-Path $win64 'missing.exe'))){throw 'Unknown or missing executable was accepted.'}
  Assert-Refusal {Invoke-AC8GuiAction -Action Check -Root $package -GamePath $game -SteamPath $steam} -Code GAME_BUILD
+ Assert-Refusal {& (Join-Path $package 'Setup.ps1')} -Code GAME_BUILD
  $fixtureState.GameDigest=$gameDigests['26581806']
  $discovered=Find-AC8Installations -GamePath '' -SteamPath ''
  if($discovered.GamePath -ne $game -or $discovered.SteamPath -ne $steam){throw 'Steam did not discover the fixture AppID and installation directory.'}
- function Read-Host {param($Prompt) return ('"'+$exe+'"')}
  & (Join-Path $package 'Setup.ps1')
  $gameSetting=Join-Path $package 'game-path.txt'
  $steamSetting=Join-Path $package 'steam-path.txt'
@@ -126,6 +173,9 @@ try {
   throw 'Setup did not persist the portable Steam bridge and normalized game/Steam paths.'
  }
  & (Join-Path $package 'Launch-Offline.ps1') -CheckOnly
+ $fixtureState.GameDigest='0'*64
+ Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1') -CheckOnly} 'build mismatch'
+ $fixtureState.GameDigest=$gameDigests['26581806']
  Assert-PristineGame
  Write-Host 'PASS all three executable digests, unknown game refusal, Steam discovery, manual setup and read-only preflight'
 

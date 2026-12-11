@@ -10,3 +10,6 @@ package-template/ui/creeperux/fonts/*.txt text eol=lf whitespace=-blank-at-eol
 
 # Preserve upstream runtime font license text.
 package-template/payload/Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ui-fonts/*.txt text eol=lf whitespace=-blank-at-eol
+
+# Preserve upstream license text byte-for-byte.
+licenses/UE4SS/*.txt -text whitespace=-blank-at-eol,-blank-at-eof,cr-at-eol

@@ -6,11 +6,14 @@
 
 1. 关闭游戏，等待此前使用的 Mod 启动器完成清理。如果上一次启动异常中断，先在旧包运行 `Cleanup-Offline.cmd`。
 2. 将完整便携 ZIP 解压到游戏目录外的一个新文件夹。旧包的设置如需迁移，只复制 `Keybindings.ini` 和 `MouseAim-Settings.ini` 到新包根目录，再在图形界面核对。
-3. 双击 `AC8 Integrated.exe`。启动器会搜索 Steam 游戏库。找不到或发现多个安装位置时，选择实际游戏根目录和 `steam.exe`。也可运行 `Setup.cmd`，按提示输入游戏根目录、Win64 目录或 `AceCombat8.exe` 的完整路径。
-4. 点击“保存设置”，把界面给出的一整行启动选项粘贴到 Steam → AC8 → 属性 → 通用 → 启动选项。移动便携目录后，重新保存并替换这一行。
-5. Steam 打开时，从 Steam 游戏页或包内 `Start.cmd` 启动离线单人战役。退出游戏后等待控制台清理完成。
+3. 双击 `Prepare-Runtime.cmd`，联网下载并校验固定版本的 RE-UE4SS 加载器。等待提示完成。之后正常离线游玩可复用已校验的运行库。
+4. 双击 `AC8 Integrated.exe`。启动器会搜索 Steam 游戏库。找不到或发现多个安装位置时，选择实际游戏根目录和 `steam.exe`。也可运行 `Setup.cmd`，按提示输入游戏根目录、Win64 目录或 `AceCombat8.exe` 的完整路径。
+5. 点击“保存设置”，把界面给出的一整行启动选项粘贴到 Steam → AC8 → 属性 → 通用 → 启动选项。移动便携目录后，重新保存并替换这一行。
+6. Steam 打开时，从 Steam 游戏页或包内 `Start.cmd` 启动离线单人战役。退出游戏后等待控制台清理完成。
 
 Windows 自带的 Windows PowerShell 5.1 用于启动器。若提示缺少 `VCRUNTIME140` 或 `MSVCP140`，可运行包内 `redist\VC_redist.x64.exe`（如有），或从微软安装 VC++ x64 运行时。普通游玩无需 Python 或编译工具。 [微软官方下载](https://aka.ms/vs/17/release/vc_redist.x64.exe)
+
+若首次下载失败，可从 RE-UE4SS 官方下载与包内 `runtime-dependencies.json` 一致的固定版本 ZIP，再在便携目录中运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Prepare-Runtime.ps1 -ArchivePath "C:\实际路径\UE4SS.zip"`。 [RE-UE4SS 官方固定版本](https://github.com/UE4SS-RE/RE-UE4SS/releases/download/experimental/UE4SS_v3.0.1-1152-ge3ba1016.zip)
 
 Mod 会先备份存档，随后将加载器和飞控临时部署到游戏目录，退出后按会话记录清理。调试日志和存档备份保存在包内 `sessions`。便携包从自身载荷部署，文件完整性检查失败时应重新解压同一版本的完整 ZIP。
 

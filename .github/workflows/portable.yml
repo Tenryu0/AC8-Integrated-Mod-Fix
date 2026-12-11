@@ -2,6 +2,11 @@ name: Build the Windows x64 portable package
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the verified ZIP and checksum as a GitHub pre-release
+        type: boolean
+        default: false
   push:
     tags:
       - v2.5.3-26581806-unofficial-r1
@@ -13,10 +18,12 @@ jobs:
   portable:
     runs-on: windows-2022
     timeout-minutes: 35
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     env:
       AC8_PORTABLE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r1-Portable
       AC8_SOURCE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r1-Source
-      AC8_UPSTREAM_SHA256: 3C3C0A8F371FB90251EEBC9A7F95FD8EAA1D2B5D3F6F085A2F39E98D42D739F8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -38,26 +45,16 @@ jobs:
         run: |
           $download=Join-Path $env:RUNNER_TEMP 'ac8-upstream'
           $null=New-Item -ItemType Directory -Path $download -Force
-          $zip=Join-Path $download 'AC8-Integrated-v2.5.3-share.zip'
-          $shareUri='https://github.com/CreeperUX/AC8-Integrated-Mod/releases/download/v2.5.3/AC8-Integrated-v2.5.3-share.zip'
-          Invoke-WebRequest -Uri $shareUri -OutFile $zip -UseBasicParsing
-          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:AC8_UPSTREAM_SHA256) {
-            throw 'Upstream runtime archive hash changed.'
+          $zip=Join-Path $download 'UE4SS.zip'
+          $upstream=(Get-Content runtime-dependencies.json -Raw | ConvertFrom-Json).upstream_archive
+          Invoke-WebRequest -Uri $upstream.url -OutFile $zip -UseBasicParsing
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $upstream.sha256) {
+            throw 'Official UE4SS archive hash changed.'
           }
-          Expand-Archive -LiteralPath $zip -DestinationPath $download
-          $runtime=Join-Path $download 'AC8-Integrated-v2.5.3-share/payload'
-          $redist=Join-Path $download 'VC_redist.x64.exe'
-          $redistInfo=(Get-Content runtime-dependencies.json -Raw | ConvertFrom-Json).visual_cpp_redistributable
-          Invoke-WebRequest -Uri $redistInfo.url -OutFile $redist -UseBasicParsing
-          if ((Get-FileHash -LiteralPath $redist -Algorithm SHA256).Hash -ne $redistInfo.sha256) {
-            throw 'The Microsoft runtime redistributable hash changed.'
-          }
-          $signature=Get-AuthenticodeSignature -LiteralPath $redist
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
-            throw 'The Microsoft runtime redistributable signature could not be verified.'
-          }
+          $runtime=Join-Path $download 'payload'
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $runtime 'Game/Binaries/Win64')
           "AC8_RUNTIME_ROOT=$runtime" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
-          "AC8_REDIST=$redist" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
+          "AC8_RUNTIME_ARCHIVE=$zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
       - name: Build MouseAim with MSVC 14.44 and run the native tests
         shell: cmd
         run: |
@@ -85,16 +82,17 @@ jobs:
         shell: powershell
         run: |
           $output=Join-Path $PWD ('dist/'+$env:AC8_PORTABLE_NAME)
-          python -X utf8 scripts/build-package.py --runtime-root $env:AC8_RUNTIME_ROOT --vc-redist $env:AC8_REDIST --output $output
+          python -X utf8 scripts/build-package.py --runtime-root $env:AC8_RUNTIME_ROOT --external-runtime --output $output
           if ($LASTEXITCODE) { throw 'Portable package build failed.' }
-          .\tests\Test-PortableCompatibility.ps1 -PackageRoot $output
+          .\tests\Test-PortableCompatibility.ps1 -PackageRoot $output -RuntimeArchive $env:AC8_RUNTIME_ARCHIVE
           Copy-Item -LiteralPath 'native/build/checked-results.json' -Destination 'dist/checks/native-regression-results.json'
           Copy-Item -LiteralPath 'native/build/ac8_mouse_aim_010.dll' -Destination 'dist/ac8_mouse_aim_010.dll'
           $sourceZip=Join-Path $PWD ('dist/'+$env:AC8_SOURCE_NAME+'.zip')
           git archive --format=zip "--prefix=$($env:AC8_SOURCE_NAME)/" -o "$sourceZip" HEAD
           if ($LASTEXITCODE) { throw 'Source archive creation failed.' }
           Get-Content -LiteralPath ($output+'.zip.sha256') | Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ env.AC8_PORTABLE_NAME }}
           path: |
@@ -104,3 +102,84 @@ jobs:
             dist/ac8_mouse_aim_010.dll
             dist/checks/
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.repository == 'Tenryu0/AC8-Integrated-Mod-Fix' && github.ref_name == 'main'
+    needs: portable
+    concurrency: publish-ac8-v2.5.3-26581806-unofficial-r1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AC8_TAG: v2.5.3-26581806-unofficial-r1
+      AC8_ARTIFACT_ID: ${{ needs.portable.outputs.artifact-id }}
+      AC8_ARTIFACT_DIGEST: ${{ needs.portable.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify build artifact and stage release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="AC8-Integrated-Mod-${AC8_TAG}-Portable.zip"
+          artifact="$RUNNER_TEMP/windows-artifact.zip"
+          artifact_endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$AC8_ARTIFACT_ID"
+          digest="${AC8_ARTIFACT_DIGEST#sha256:}"
+          gh api "$artifact_endpoint" | jq -e --argjson run "$GITHUB_RUN_ID" \
+            --arg commit "$GITHUB_SHA" --arg digest "sha256:$digest" \
+            '.workflow_run.id == $run and .workflow_run.head_sha == $commit and .digest == $digest and .expired == false'
+          gh api "$artifact_endpoint/zip" > "$artifact"
+          printf '%s  %s\n' "$digest" "$artifact" | sha256sum --check --strict
+          mkdir -p release-assets
+          unzip -j "$artifact" "$package" "$package.sha256" -d release-assets
+          (cd release-assets && sha256sum --check --strict "$package.sha256")
+          unzip -tq "release-assets/$package"
+          unzip -Z -1 "release-assets/$package" > "$RUNNER_TEMP/portable-files"
+          if grep -Eiq '/(dwmapi\.dll|ue4ss\.dll|vc_redist\.x64\.exe)$' "$RUNNER_TEMP/portable-files"; then
+            echo 'The public ZIP must obtain the upstream loader and Microsoft runtime separately.' >&2
+            exit 1
+          fi
+      - name: Publish verified GitHub pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="AC8-Integrated-Mod-${AC8_TAG}-Portable.zip"
+          endpoint="repos/$GITHUB_REPOSITORY"
+          tag_sha="$(gh api "$endpoint/git/ref/tags/$AC8_TAG" --jq .object.sha || true)"
+          if [[ -z "$tag_sha" ]]; then
+            tag_sha="$(gh api --method POST "$endpoint/git/refs" -f "ref=refs/tags/$AC8_TAG" -f "sha=$GITHUB_SHA" --jq .object.sha)"
+          fi
+          test "$tag_sha" = "$GITHUB_SHA"
+
+          gh release create "$AC8_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --title 'AC8 Integrated Mod – Season 2 Compatibility Fix' \
+            --notes-file "docs/RELEASE-${AC8_TAG}.md" \
+            "release-assets/$package" "release-assets/$package.sha256"
+
+          gh api "$endpoint/releases" --paginate | jq -s --arg tag "$AC8_TAG" \
+            'map(.[]) | map(select(.tag_name == $tag)) | if length == 1 then .[0] else error("Expected one release") end' \
+            > "$RUNNER_TEMP/release.json"
+          jq -e '.draft and .prerelease and (.assets | length == 2)' "$RUNNER_TEMP/release.json"
+          for name in "$package" "$package.sha256"; do
+            asset="$(jq -ec --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded")' "$RUNNER_TEMP/release.json")"
+            bytes="$(stat --format=%s "release-assets/$name")"
+            hash="$(sha256sum "release-assets/$name" | cut -d ' ' -f1)"
+            test "$(jq -r .size <<< "$asset")" = "$bytes"
+            digest="$(jq -r '.digest // empty' <<< "$asset")"
+            if [[ -n "$digest" ]]; then
+              test "$digest" = "sha256:$hash"
+            else
+              asset_id="$(jq -r .id <<< "$asset")"
+              gh api -H 'Accept: application/octet-stream' "$endpoint/releases/assets/$asset_id" > "$RUNNER_TEMP/release-asset"
+              printf '%s  %s\n' "$hash" "$RUNNER_TEMP/release-asset" | sha256sum --check --strict
+            fi
+          done
+
+          gh release edit "$AC8_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh release view "$AC8_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName \
+            | jq -e --arg tag "$AC8_TAG" 'select(.isDraft == false and .isPrerelease and .tagName == $tag)'
+          test "$(gh api "$endpoint/git/ref/tags/$AC8_TAG" --jq .object.sha)" = "$GITHUB_SHA"

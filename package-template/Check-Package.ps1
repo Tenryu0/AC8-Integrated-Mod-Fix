@@ -12,6 +12,16 @@ $info=Get-Content -LiteralPath (Join-Path $PackageRoot 'package-info.json') -Raw
 if($info.release_channel -ne 'unofficial-portable'){throw 'Package release channel mismatch. Extract an unofficial portable ZIP into a new folder.'}
 $payload=[IO.Path]::GetFullPath((Join-Path $PackageRoot 'payload'))
 $manifest=Get-Content -LiteralPath (Join-Path $PackageRoot 'payload-manifest.json') -Raw | ConvertFrom-Json
+$runtime=@('Game/Binaries/Win64/dwmapi.dll','Game/Binaries/Win64/ue4ss/UE4SS.dll')
+foreach($entry in $manifest){
+ $path=([string]$entry.Path) -replace '\\','/'
+ if($path -in $runtime -and !(Test-Path -LiteralPath (Join-Path $payload $path) -PathType Leaf)){
+  $failure=New-Object InvalidOperationException('UE4SS 运行时尚未准备。请先运行 Prepare-Runtime.cmd。')
+  $failure.Data['AC8Code']='RUNTIME_REQUIRED'
+  $failure.Data['AC8Hint']='首次准备需要下载 UE4SS 官方 ZIP。已下载时可运行 Prepare-Runtime.ps1 -ArchivePath 指定文件。'
+  throw $failure
+ }
+}
 $actual=@(Get-ChildItem -LiteralPath $payload -File -Recurse)
 if($actual.Count -ne $manifest.Count){throw 'Payload file count differs from manifest.'}
 $seenPaths=@{}
