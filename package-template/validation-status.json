@@ -3,6 +3,6 @@
   "candidateOnly": true,
   "releaseAccepted": false,
   "scope": "Unofficial portable build. The Steam executable must match a supported SHA-256. Native F2/F3 require runtime verification on Build 26581806. See the accompanying test report.",
-  "nativeControllerVersion": "2.5.3-26581806-unofficial-r1",
+  "nativeControllerVersion": "2.5.3-26581806-unofficial-r2",
   "gameBuild": "26581806"
 }

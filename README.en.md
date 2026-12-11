@@ -1,4 +1,4 @@
-# AC8 Integrated Mod v2.5.3-26581806-unofficial-r1
+# AC8 Integrated Mod v2.5.3-26581806-unofficial-r2
 
 Unofficial Windows x64 portable compatibility release based on CreeperUX v2.5.3. It targets Steam Build 26581806 of ACE COMBAT 8 and retains recognition of the two upstream builds. Use it only in the offline single-player campaign.
 

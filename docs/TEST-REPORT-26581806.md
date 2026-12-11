@@ -1,6 +1,6 @@
 # Build 26581806 兼容性测试报告
 
-版本 **AC8 Integrated Mod v2.5.3-26581806-unofficial-r1**。基线为 CreeperUX v2.5.3 提交 `7ca2409082f4d2136dc1005d04ab8342bf2f7d95`。测试使用独立的临时目录、虚拟游戏目录和存档样本，未启动实际游戏。
+版本 **AC8 Integrated Mod v2.5.3-26581806-unofficial-r2**。基线为 CreeperUX v2.5.3 提交 `7ca2409082f4d2136dc1005d04ab8342bf2f7d95`。测试使用独立的临时目录、虚拟游戏目录和存档样本，未启动实际游戏。
 
 ## 版本依据
 

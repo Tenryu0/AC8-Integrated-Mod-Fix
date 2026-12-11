@@ -1,4 +1,4 @@
-# AC8 Integrated Mod v2.5.3-26581806-unofficial-r1
+# AC8 Integrated Mod v2.5.3-26581806-unofficial-r2
 
 禁止用于线上或多人游戏。
 

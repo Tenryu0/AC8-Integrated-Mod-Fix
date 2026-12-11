@@ -1,6 +1,6 @@
 # 第二赛季便携版安装、诊断与卸载
 
-适用于 **AC8 Integrated Mod v2.5.3-26581806-unofficial-r1**。使用 Windows x64 与 Steam，仅限离线单人战役。
+适用于 **AC8 Integrated Mod v2.5.3-26581806-unofficial-r2**。使用 Windows x64 与 Steam，仅限离线单人战役。
 
 ## 安装
 

@@ -27,67 +27,106 @@ function Read-AC8ValveData([string]$Path){
  }
  return Read-Object $false
 }
-function Get-AC8SteamCandidates([string]$Preferred){
+function Assert-AC8DiscoveryDrive([string]$Path){
+ if($Path -match '^([A-Za-z]):'){
+  $null=Get-PSDrive -Name $Matches[1] -PSProvider FileSystem -ErrorAction Stop
+ }
+}
+function Get-AC8SteamCandidates([string]$Preferred,$Warnings){
  $paths=@($Preferred)
  foreach($key in @('HKCU:\Software\Valve\Steam','HKLM:\SOFTWARE\WOW6432Node\Valve\Steam','HKLM:\SOFTWARE\Valve\Steam')){
-  try{
-   $entry=Get-ItemProperty -LiteralPath $key -ErrorAction Stop
-   if($entry.SteamExe){$paths+=$entry.SteamExe}
-   foreach($value in @($entry.SteamPath,$entry.InstallPath)){if($value){$paths+=Join-Path $value 'steam.exe'}}
-  }catch{}
+  try{$entry=Get-ItemProperty -LiteralPath $key -ErrorAction Stop}catch{continue}
+  if($entry.SteamExe){$paths+=$entry.SteamExe}
+  foreach($base in @($entry.SteamPath,$entry.InstallPath)){
+   if(!$base){continue}
+   try{
+    Assert-AC8DiscoveryDrive $base
+    $paths+=Join-Path $base 'steam.exe' -ErrorAction Stop
+   }catch{if($null -ne $Warnings){$Warnings.Add("Steam registry path skipped [$base] $($_.Exception.Message)")}}
+  }
  }
  try{$paths+=@(Get-Process steam -ErrorAction Stop | ForEach-Object {$_.Path})}catch{}
- foreach($base in @(${env:ProgramFiles(x86)},$env:ProgramFiles)){if($base){$paths+=Join-Path $base 'Steam/steam.exe'}}
+ foreach($base in @(${env:ProgramFiles(x86)},$env:ProgramFiles)){
+  if(!$base){continue}
+  try{
+   Assert-AC8DiscoveryDrive $base
+   $paths+=Join-Path $base 'Steam/steam.exe' -ErrorAction Stop
+  }catch{if($null -ne $Warnings){$Warnings.Add("Steam default path skipped [$base] $($_.Exception.Message)")}}
+ }
  $found=@()
  foreach($path in $paths){
+  if(!$path){continue}
   try{
-   if($path -and [IO.Path]::GetFileName($path) -ieq 'steam.exe' -and (Test-Path -LiteralPath $path -PathType Leaf)){
-    $full=[IO.Path]::GetFullPath($path)
-    if($found -notcontains $full){$found+=$full}
+   Assert-AC8DiscoveryDrive $path
+   if([IO.Path]::GetFileName($path) -ine 'steam.exe' -or !(Test-Path -LiteralPath $path -PathType Leaf -ErrorAction Stop)){
+    if($null -ne $Warnings){$Warnings.Add("Steam executable unavailable [$path]")}
+    continue
    }
-  }catch{}
+   $full=[IO.Path]::GetFullPath($path)
+   if($found -notcontains $full){$found+=$full}
+  }catch{if($null -ne $Warnings){$Warnings.Add("Steam executable skipped [$path] $($_.Exception.Message)")}}
  }
  return $found
 }
 function Find-AC8Installations {
  param([string]$GamePath,[string]$SteamPath)
  $gameInput=$GamePath.Trim().Trim('"');$steamInput=$SteamPath.Trim().Trim('"')
- $steams=@(Get-AC8SteamCandidates $steamInput)
- $selectedSteam=$steamInput
+ $warnings=[Collections.Generic.List[string]]::new()
+ $steams=@(Get-AC8SteamCandidates $steamInput $warnings)
+ $selectedSteam=if($steams -contains $steamInput){$steamInput}else{''}
  if(!$selectedSteam -and $steams.Count -eq 1){$selectedSteam=$steams[0]}
  $scan=@($steams)
  if($selectedSteam -and $steams -contains $selectedSteam){$scan=@($selectedSteam)}
- $games=@();$warnings=@()
+ $games=@()
  foreach($steam in $scan){
-  $steamRoot=Split-Path $steam -Parent
+  try{
+   Assert-AC8DiscoveryDrive $steam
+   $steamRoot=Split-Path $steam -Parent -ErrorAction Stop
+  }catch{$warnings.Add("Steam installation skipped [$steam] $($_.Exception.Message)");continue}
   $libraries=@($steamRoot)
-  foreach($manifest in @((Join-Path $steamRoot 'steamapps/libraryfolders.vdf'),(Join-Path $steamRoot 'config/libraryfolders.vdf'))){
-   if(!(Test-Path -LiteralPath $manifest -PathType Leaf)){continue}
+  foreach($relative in @('steamapps/libraryfolders.vdf','config/libraryfolders.vdf')){
    try{
+    $manifest=Join-Path $steamRoot $relative -ErrorAction Stop
+    if(!(Test-Path -LiteralPath $manifest -PathType Leaf -ErrorAction Stop)){continue}
     $data=Read-AC8ValveData $manifest
     foreach($key in @($data.libraryfolders.Keys)){
      if($key -notmatch '^\d+$'){continue}
      $item=$data.libraryfolders[$key]
      $library=if($item -is [System.Collections.IDictionary]){$item.path}else{$item}
-     if($library -and [IO.Path]::IsPathRooted($library) -and $libraries -notcontains $library){$libraries+=$library}
+     if($library -isnot [string] -or ![IO.Path]::IsPathRooted($library)){
+      $warnings.Add("Invalid Steam library [$library] in [$manifest]")
+     }elseif($libraries -notcontains $library){$libraries+=$library}
     }
-   }catch{$warnings+='部分 Steam 库清单无法读取，可手动选择游戏位置。'}
+    }catch{$warnings.Add("Steam library list skipped [$steamRoot/$relative] $($_.Exception.Message)")}
   }
   foreach($library in $libraries){
-   $manifest=Join-Path $library 'steamapps/appmanifest_2288340.acf'
-   if(!(Test-Path -LiteralPath $manifest -PathType Leaf)){continue}
    try{
+    Assert-AC8DiscoveryDrive $library
+    if(!(Test-Path -LiteralPath $library -PathType Container -ErrorAction Stop)){
+     $warnings.Add("Steam library unavailable [$library]");continue
+    }
+    $manifest=Join-Path $library 'steamapps/appmanifest_2288340.acf' -ErrorAction Stop
+    if(!(Test-Path -LiteralPath $manifest -PathType Leaf -ErrorAction Stop)){continue}
     $data=Read-AC8ValveData $manifest
     $app=$data.AppState
     if($app.appid -ne '2288340' -or !$app.installdir -or [IO.Path]::IsPathRooted($app.installdir)){continue}
-    $common=[IO.Path]::GetFullPath((Join-Path $library 'steamapps/common')).TrimEnd('\','/')
-    $candidate=[IO.Path]::GetFullPath((Join-Path $common $app.installdir))
+    $common=[IO.Path]::GetFullPath((Join-Path $library 'steamapps/common' -ErrorAction Stop)).TrimEnd('\','/')
+    $candidate=[IO.Path]::GetFullPath((Join-Path $common $app.installdir -ErrorAction Stop))
     if(!$candidate.StartsWith($common+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){continue}
-    if((Test-Path -LiteralPath (Join-Path $candidate 'Game/Binaries/Win64/AceCombat8.exe') -PathType Leaf) -and $games -notcontains $candidate){$games+=$candidate}
-   }catch{$warnings+='部分游戏清单无法读取，可手动选择游戏位置。'}
+    $exe=Join-Path $candidate 'Game/Binaries/Win64/AceCombat8.exe' -ErrorAction Stop
+    if(!(Test-Path -LiteralPath $exe -PathType Leaf -ErrorAction Stop)){
+     $warnings.Add("Game executable unavailable [$exe]")
+    }elseif($games -notcontains $candidate){$games+=$candidate}
+   }catch{$warnings.Add("Steam library skipped [$library] $($_.Exception.Message)")}
   }
  }
  $selectedGame=$gameInput
+ if($selectedGame){
+  try{
+   Assert-AC8DiscoveryDrive $selectedGame
+   if(!(Test-Path -LiteralPath $selectedGame -ErrorAction Stop)){throw 'Path unavailable.'}
+  }catch{$warnings.Add("Saved or entered game path skipped [$selectedGame] $($_.Exception.Message)");$selectedGame=''}
+ }
  if(!$selectedGame -and $games.Count -eq 1){$selectedGame=$games[0]}
  return [pscustomobject]@{GamePath=$selectedGame;SteamPath=$selectedSteam;GameCandidates=@($games);SteamCandidates=@($steams);Warnings=@($warnings | Select-Object -Unique)}
 }

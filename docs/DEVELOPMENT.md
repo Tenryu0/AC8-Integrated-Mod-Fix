@@ -28,7 +28,7 @@ if ($LASTEXITCODE) { throw 'Portable package build failed.' }
 
 打包器用官方固定版本的 UE4SS DLL 验证安装布局，再将本次生成的 `ac8_mouse_aim_010.dll`、启动器和运行库准备脚本写入公开 ZIP。安装时 `Prepare-Runtime.cmd` 从官方发行包获取上游二进制。程序所需的微软 VC++ x64 运行库由系统提供。 [微软官方下载](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 
-输出包括 `AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r1-Portable.zip` 和对应的 `.zip.sha256`。每次打包从实际文件生成 `package-info.json`、`payload-manifest.json` 和 `FILES.sha256`，运行 `Check-Package.ps1`，并回读 ZIP 验证文件内容。重复构建时使用新的 `--output` 路径，或者归档上次输出后再构建。
+输出包括 `AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r2-Portable.zip` 和对应的 `.zip.sha256`。每次打包从实际文件生成 `package-info.json`、`payload-manifest.json` 和 `FILES.sha256`，运行 `Check-Package.ps1`，并回读 ZIP 验证文件内容。重复构建时使用新的 `--output` 路径，或者归档上次输出后再构建。
 
 `.github/workflows/portable.yml` 在 `windows-2022` Runner 上调用同一套构建脚本，选用 MSVC 14.44 和 Windows SDK 10.0.26100.0。将修复版提交到有写权限的仓库后，可在 Actions 中运行工作流。构建成功后，在对应运行的 Artifacts 中下载源码 ZIP、Windows x64 DLL、便携 ZIP 和校验文件。在 `Tenryu0/AC8-Integrated-Mod-Fix` 的 `main` 上手动启用 `publish_release` 可将通过测试的便携 ZIP 和校验文件发布为同一提交的 GitHub Pre-release。
 

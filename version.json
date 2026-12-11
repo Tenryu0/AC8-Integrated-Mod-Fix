@@ -1,10 +1,10 @@
 {
-  "version": "2.5.3-26581806-unofficial-r1",
+  "version": "2.5.3-26581806-unofficial-r2",
   "status": "unofficial",
   "game_build": "26581806",
   "game_sha256": "388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F",
   "steam_app_id": 2288340,
-  "native_controller_version": "2.5.3-26581806-unofficial-r1 (WAR 13.8)",
+  "native_controller_version": "2.5.3-26581806-unofficial-r2 (WAR 13.8)",
   "functional_baseline": "2.4.2",
   "release_approved": false,
   "control_modes": {

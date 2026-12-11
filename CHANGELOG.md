@@ -1,3 +1,8 @@
+## 2.5.3-26581806-unofficial-r2
+
+- 自动定位跳过失效盘符、历史路径和无效 Steam 库，继续扫描其余候选项。跳过原因记录在 diagnostics。
+- Discovery now skips unavailable drives and stale Steam library paths and logs the reason without interrupting the remaining scan.
+
 ## 2.5.3-26581806-unofficial-r1
 
 - 支持 Steam Build 26581806 的可执行文件 SHA-256，并为 F2、F3 增加对应的 PE 身份与原生地址记录。保留两组旧版本记录、现有鼠标签名定位及飞控参数。

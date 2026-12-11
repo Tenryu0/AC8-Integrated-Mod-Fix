@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$PackageRoot,[string]$RuntimeArchive)
 $ErrorActionPreference='Stop'
 
-$releaseVersion='2.5.3-26581806-unofficial-r1'
+$releaseVersion='2.5.3-26581806-unofficial-r2'
 $gameDigests=[ordered]@{
  '25201480'='51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F'
  '26002268'='3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2'

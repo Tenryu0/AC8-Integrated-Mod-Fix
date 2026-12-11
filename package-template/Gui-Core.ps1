@@ -22,7 +22,15 @@ function Invoke-AC8GuiAction {
     $result.Message=$_.Exception.Message+' '+[string]$_.Exception.Data['AC8Hint']
    }
   }
-  if($found.Warnings.Count){$result.Message+=' '+($found.Warnings -join ' ')}
+  if($found.Warnings.Count){
+   $result.Message+=' '+($found.Warnings -join ' ')
+   try{
+    $folder=Join-Path (Get-AC8DataRoot $Root) 'diagnostics' -ErrorAction Stop
+    $null=New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop
+    $name='discovery-'+[guid]::NewGuid().ToString('N')+'.txt'
+    $found.Warnings | Set-Content -LiteralPath (Join-Path $folder $name -ErrorAction Stop) -Encoding UTF8 -ErrorAction Stop
+   }catch{}
+  }
   return $result
  }
  $game=Resolve-AC8GameRoot $GamePath

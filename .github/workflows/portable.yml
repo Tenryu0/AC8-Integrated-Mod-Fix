@@ -9,7 +9,7 @@ on:
         default: false
   push:
     tags:
-      - v2.5.3-26581806-unofficial-r1
+      - v2.5.3-26581806-unofficial-r2
 
 permissions:
   contents: read
@@ -22,8 +22,8 @@ jobs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     env:
-      AC8_PORTABLE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r1-Portable
-      AC8_SOURCE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r1-Source
+      AC8_PORTABLE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r2-Portable
+      AC8_SOURCE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r2-Source
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -71,6 +71,7 @@ jobs:
       - name: Test the launcher, configuration and Lua integration
         shell: powershell
         run: |
+          .\tests\Test-Discovery.ps1
           .\tests\Test-Launcher.ps1
           .\tests\Test-Keybindings.ps1
           .\tests\Test-MouseSettings.ps1
@@ -106,7 +107,7 @@ jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.repository == 'Tenryu0/AC8-Integrated-Mod-Fix' && github.ref_name == 'main'
     needs: portable
-    concurrency: publish-ac8-v2.5.3-26581806-unofficial-r1
+    concurrency: publish-ac8-v2.5.3-26581806-unofficial-r2
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -114,7 +115,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      AC8_TAG: v2.5.3-26581806-unofficial-r1
+      AC8_TAG: v2.5.3-26581806-unofficial-r2
       AC8_ARTIFACT_ID: ${{ needs.portable.outputs.artifact-id }}
       AC8_ARTIFACT_DIGEST: ${{ needs.portable.outputs.artifact-digest }}
     steps:
@@ -149,8 +150,7 @@ jobs:
           set -euo pipefail
           package="AC8-Integrated-Mod-${AC8_TAG}-Portable.zip"
           endpoint="repos/$GITHUB_REPOSITORY"
-          tag_sha="$(gh api "$endpoint/git/ref/tags/$AC8_TAG" --jq .object.sha || true)"
-          if [[ -z "$tag_sha" ]]; then
+          if ! tag_sha="$(gh api "$endpoint/git/ref/tags/$AC8_TAG" --jq .object.sha)"; then
             tag_sha="$(gh api --method POST "$endpoint/git/refs" -f "ref=refs/tags/$AC8_TAG" -f "sha=$GITHUB_SHA" --jq .object.sha)"
           fi
           test "$tag_sha" = "$GITHUB_SHA"
