@@ -1,6 +1,7 @@
 ﻿param([switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Install-Common.ps1')
+Assert-AC8PortableLayout $PSScriptRoot
 $steam=([string](Get-Content -LiteralPath (Join-Path (Get-AC8DataRoot $PSScriptRoot) 'steam-path.txt') -Raw -Encoding UTF8)).Trim()
 if(!$steam){Stop-AC8Problem 'SETUP_REQUIRED' '尚未完成安装设置。' '请先运行 Setup.cmd，再从 Start.cmd 启动。'}
 $bridge=Get-AC8SteamEntry $PSScriptRoot

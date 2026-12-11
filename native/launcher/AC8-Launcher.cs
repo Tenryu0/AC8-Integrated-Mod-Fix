@@ -1,8 +1,7 @@
 ﻿// AC8 Integrated.exe (2.5.0): the player tool as its own Windows application. The launcher scripts run inside this
 // process (Windows PowerShell 5.1 engine, System.Management.Automation), so the window, the taskbar button, Alt+Tab and
 // Task Manager show "AC8 Integrated" with its icon, and pinning works. No console window is ever created.
-//   Next to Host.ps1 (the installed app's root): Host.ps1 -Action Gui (checks the installation, then the launcher).
-//   Next to Launcher-GUI.ps1 (a portable package or an installed version folder): the launcher directly.
+// Starts the portable package's adjacent Launcher-GUI.ps1 directly.
 // A splash shows on the main thread while the scripts start on a second STA thread (WPF), until a window appears.
 //   --dry-run <file>  write what would run (or "error: ...") to <file> and exit (tests)
 //   --smoke <file>    run Launcher-GUI.ps1 -SmokeTest -NoDialog in this process, write "exit=<code>" and the output (tests)
@@ -20,19 +19,18 @@ using System.Windows.Forms;
 
 namespace CreeperUX.AC8Integrated {
  sealed class Plan {
-  public string Directory, Script, Error; public bool Host;
-  public string Describe(){return Error!=null?"error: "+Error:(Host?"host: ":"launcher: ")+Script+(Host?" -Action Gui":"");}
+  public string Script, Error;
+  public string Describe(){return Error!=null?"error: "+Error:"launcher: "+Script;}
  }
 
  static class Program {
   static Exception failure; static int scriptExit; static readonly List<string> output=new List<string>();
 
   static Plan Resolve(){
-   var plan=new Plan();plan.Directory=Path.GetDirectoryName(Application.ExecutablePath);
-   string host=Path.Combine(plan.Directory,"Host.ps1"),gui=Path.Combine(plan.Directory,"Launcher-GUI.ps1");
-   if(File.Exists(host)){plan.Script=host;plan.Host=true;}
-   else if(File.Exists(gui)){plan.Script=gui;}
-   else{plan.Error="找不到 Launcher-GUI.ps1。请从完整解压的整合包或安装目录中运行 AC8 Integrated。";}
+   var plan=new Plan();
+   string gui=Path.Combine(Path.GetDirectoryName(Application.ExecutablePath),"Launcher-GUI.ps1");
+   if(File.Exists(gui))plan.Script=gui;
+   else plan.Error="找不到 Launcher-GUI.ps1。请从完整解压的便携包中运行 AC8 Integrated。";
    return plan;
   }
 
@@ -67,16 +65,14 @@ namespace CreeperUX.AC8Integrated {
     return plan.Error==null?0:2;
    }
    if(args.Length>=2&&args[0]=="--smoke"){
-    var gui=Path.Combine(plan.Directory,"Launcher-GUI.ps1");
     var parameters=new Dictionary<string,object>();parameters["SmokeTest"]=true;parameters["NoDialog"]=true;
-    RunOnStaThread(gui,parameters).Join();
+    RunOnStaThread(plan.Script,parameters).Join();
     var lines=new List<string>{"exit="+scriptExit};lines.AddRange(output);if(failure!=null)lines.Add("FAILURE: "+failure.Message);
     File.WriteAllLines(args[1],lines.ToArray(),new UTF8Encoding(false));
     return failure==null?scriptExit:1;
    }
    if(plan.Error!=null){ShowError(plan.Error);return 2;}
-   var scriptParameters=new Dictionary<string,object>();if(plan.Host)scriptParameters["Action"]="Gui";
-   var worker=RunOnStaThread(plan.Script,scriptParameters);
+   var worker=RunOnStaThread(plan.Script,new Dictionary<string,object>());
    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
    var splash=new Splash(worker);Application.Run(splash);
    worker.Join();

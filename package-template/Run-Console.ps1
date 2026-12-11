@@ -1,7 +1,8 @@
-﻿param([ValidateSet('Setup','Start','Session','Cleanup','Recover','Features','Analyze')][string]$Action,[switch]$CheckOnly)
+﻿param([ValidateSet('Setup','Start','Session','Cleanup','Recover','Analyze')][string]$Action,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Install-Common.ps1')
 try {
+ Assert-AC8PortableLayout $PSScriptRoot
  if($CheckOnly -and $Action -ne 'Session'){throw 'CheckOnly is supported only for Session.'}
  switch($Action){
   'Setup' {& (Join-Path $PSScriptRoot 'Setup.ps1')}
@@ -9,7 +10,6 @@ try {
   'Session' {& (Join-Path $PSScriptRoot 'Start-ModSession.ps1') -CheckOnly:$CheckOnly}
   'Cleanup' {& (Join-Path $PSScriptRoot 'Launch-Offline.ps1') -CleanupOnly}
   'Recover' {& (Join-Path $PSScriptRoot 'Recover-Cleanup.ps1') -Interactive}
-  'Features' {& (Join-Path $PSScriptRoot 'Choose-Features.ps1')}
   'Analyze' {& (Join-Path $PSScriptRoot 'Analyze-Latest.ps1')}
  }
  exit 0

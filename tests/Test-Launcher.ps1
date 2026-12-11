@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 # AC8 Integrated.exe (native\launcher, 2.5.0): the player tool as its own Windows application. A Windows-subsystem .NET
 # program with the AC8 icon, version information and an asInvoker manifest, no build-machine paths; it hosts the
-# launcher scripts in its own process (Host.ps1 -Action Gui at an install root, Launcher-GUI.ps1 in a package folder).
+# portable Launcher-GUI.ps1 in its own process.
 # Checked with --dry-run (nothing started) and --smoke (Launcher-GUI.ps1 -SmokeTest inside the exe: real WPF buttons,
 # busy state and the asynchronous worker, without showing a window). Needs native\launcher\build.cmd first.
 $repo=Split-Path $PSScriptRoot -Parent;$template=Join-Path $repo 'package-template'
@@ -20,7 +20,8 @@ Add-Type -AssemblyName System.Drawing
 $icon=[Drawing.Icon]::ExtractAssociatedIcon($exe);Assert-True ($icon.Width -ge 32) 'embedded icon';$icon.Dispose()
 $fixture=Join-Path $repo ('native/test-runtime/launcher-'+[guid]::NewGuid().ToString('N'))
 foreach($case in @(
- @{Name='install root';Files=@('Host.ps1','Launcher-GUI.ps1');Code=0;Expect='host: {0}\Host.ps1 -Action Gui'},
+ @{Name='package with stale host';Files=@('Host.ps1','Launcher-GUI.ps1');Code=0;Expect='launcher: {0}\Launcher-GUI.ps1'},
+ @{Name='stale host only';Files=@('Host.ps1');Code=2;Expect='error: *'},
  @{Name='package folder';Files=@('Launcher-GUI.ps1');Code=0;Expect='launcher: {0}\Launcher-GUI.ps1'},
  @{Name='nothing to start';Files=@();Code=2;Expect='error: *'}
 )){
@@ -39,4 +40,4 @@ $process=Start-Process -FilePath (Join-Path $package 'AC8 Integrated.exe') -Argu
 $result=[IO.File]::ReadAllText($out,[Text.Encoding]::UTF8)
 Assert-True ($process.ExitCode -eq 0 -and $result -match 'exit=0' -and $result -match 'PASS real GUI button') ('hosted launcher smoke: '+$result)
 Remove-Item -LiteralPath $fixture -Recurse -Force
-Write-Host 'PASS AC8 Integrated.exe: GUI subsystem, icon, version, asInvoker, no build paths; Host.ps1 -Action Gui at an install root, Launcher-GUI.ps1 in a package folder; the launcher runs inside the exe (smoke)'
+Write-Host 'PASS AC8 Integrated.exe: GUI subsystem, icon, version, asInvoker, no build paths; portable launcher selection and hosted smoke test.'

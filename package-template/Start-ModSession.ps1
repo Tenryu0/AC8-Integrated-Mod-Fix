@@ -1,6 +1,7 @@
 ﻿param([switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Install-Common.ps1')
+Assert-AC8PortableLayout $PSScriptRoot
 $data=Get-AC8DataRoot $PSScriptRoot
 if(Get-Process AceCombat8 -ErrorAction SilentlyContinue){throw 'Game is already running.'}
 $launcher=Join-Path $PSScriptRoot 'Launch-Offline.ps1'

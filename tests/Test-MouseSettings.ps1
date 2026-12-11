@@ -39,7 +39,9 @@ foreach($case in @(@{name='rec-current';text=$config},@{name='rec-legacy';text=$
   if($text.IndexOf('flight_recording=') -gt $text.IndexOf('[keybindings]')){throw "$($case.name): flight_recording outside [control]"}
  }
 }
-$user=Join-Path $fixture 'user-edit.ini';[IO.File]::WriteAllText($user,($settings -replace '(?m)^sensitivity=0\.10','sensitivity=0.137'),(New-Object Text.UTF8Encoding($true)))
+$user=Join-Path $fixture 'user-edit.ini'
+$crlfSettings=$settings -replace '\r?\n',"`r`n" -replace '(?m)^sensitivity=0\.10','sensitivity=0.137'
+[IO.File]::WriteAllText($user,$crlfSettings,(New-Object Text.UTF8Encoding($true)))
 $before=[IO.File]::ReadAllText($user)
 Set-MouseSettingValue $user 'flight_recording' '1'
 $after=[IO.File]::ReadAllText($user)

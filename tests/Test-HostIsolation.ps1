@@ -21,10 +21,9 @@ foreach($file in Get-ChildItem -LiteralPath $template -File -Recurse -Filter '*.
 Write-Host 'PASS SHA256 standard vector, literal brackets and stream release after errors'
 $package=Join-Path $root 'package';Copy-Item -LiteralPath $template -Destination $package -Recurse
 foreach($name in 'tools','models'){Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $package -Recurse}
-Set-Content -LiteralPath (Join-Path $package 'package-info.json') -Value '{}'
+. (Join-Path $PSScriptRoot 'Set-PortableFixtureMetadata.ps1')
+$manifest=@(Set-AC8PortableFixtureMetadata $package)
 $payload=Join-Path $package 'payload'
-$manifest=@(Get-ChildItem -LiteralPath $payload -Recurse -File | ForEach-Object {[pscustomobject]@{Path=$_.FullName.Substring($payload.Length+1);SHA256=(Get-AC8FileHash $_.FullName).Hash}})
-ConvertTo-Json -InputObject $manifest -Depth 4 | Set-Content -LiteralPath (Join-Path $package 'payload-manifest.json')
 $game=Join-Path $root 'game';$w64=Join-Path $game 'Game/Binaries/Win64'
 New-Item -ItemType Directory -Path $w64 -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $w64 'AceCombat8.exe') -Value 'fixture only'
@@ -39,7 +38,10 @@ Import-Module Microsoft.PowerShell.Management
 Import-Module Microsoft.PowerShell.Utility
 if(Test-Path Function:\Get-FileHash){Remove-Item Function:\Get-FileHash -ErrorAction Stop}
 $PSModuleAutoLoadingPreference='None';$env:PSModulePath=''
-if(Get-Command Get-FileHash -ErrorAction SilentlyContinue){throw 'Missing-command fixture failed'}
+if(Get-Command Get-FileHash -ErrorAction SilentlyContinue){
+ # PowerShell 7 may export it as a cmdlet rather than a removable function.
+ function Get-FileHash {throw 'Get-FileHash is unavailable in the fixture.'}
+}
 . ([IO.Path]::Combine($Package,'PowerShell-Compat.ps1'))
 $global:AC8FixtureRealHash=(Get-Command Get-AC8FileHash).ScriptBlock
 function Get-AC8FileHash {param($LiteralPath)
@@ -52,13 +54,13 @@ function Read-Host {throw 'Preflight unexpectedly prompted'}
 & (Join-Path $Package 'Run-Console.ps1') -Action $Action -CheckOnly
 exit $LASTEXITCODE
 '@ | Set-Content -LiteralPath $worker -Encoding UTF8
-$hostExe=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+$hostExe=Join-Path $PSHOME $(if([IO.Path]::DirectorySeparatorChar -eq '\'){'powershell.exe'}else{'pwsh'})
 $before=@(Get-AC8Snapshot $package) | ConvertTo-Json -Depth 4 -Compress
 & $hostExe -NoProfile -ExecutionPolicy Bypass -File $worker $package $game $steam Session
 if($LASTEXITCODE -ne 0){throw 'Isolated full preflight failed'}
 if($before -ne (@(Get-AC8Snapshot $package) | ConvertTo-Json -Depth 4 -Compress)){throw 'Preflight changed package'}
 if(@(Get-ChildItem -LiteralPath $w64 -Force).Count -ne 1){throw 'Preflight staged files'}
-Write-Host 'PASS missing hash command, empty module path, auto-load disabled through full Session/CheckOnly chain'
+Write-Host 'PASS unavailable hash command, empty module path, auto-load disabled through full Session/CheckOnly chain'
 # Existing state must be reported, never silently cleaned during CheckOnly.
 Set-Content -LiteralPath (Join-Path $package 'active-session.json') -Value '{"Id":"fixture"}'
 $before=@(Get-AC8Snapshot $package) | ConvertTo-Json -Depth 4 -Compress
@@ -68,7 +70,7 @@ if($before -ne (@(Get-AC8Snapshot $package) | ConvertTo-Json -Depth 4 -Compress)
 & $hostExe -NoProfile -ExecutionPolicy Bypass -File $worker $package $game $steam Cleanup
 if($LASTEXITCODE -eq 0){throw 'Cleanup plus CheckOnly was accepted by console'}
 # A linked game directory must fail before deployment, because cleanup refuses links.
-$linkedGame=Join-Path $root 'linked-game';New-Item -ItemType Junction -Path $linkedGame -Target $game | Out-Null
+$linkedGame=Join-Path $root 'linked-game';New-Item -ItemType $(if([IO.Path]::DirectorySeparatorChar -eq '\'){'Junction'}else{'SymbolicLink'}) -Path $linkedGame -Target $game | Out-Null
 Set-Content -LiteralPath (Join-Path $package 'game-path.txt') -Value $linkedGame -Encoding UTF8
 & $hostExe -NoProfile -ExecutionPolicy Bypass -File $worker $package $linkedGame $steam Session
 if($LASTEXITCODE -eq 0 -or @(Get-ChildItem -LiteralPath $w64 -Force).Count -ne 1){throw 'Linked game was staged or incorrectly accepted'}
@@ -84,6 +86,7 @@ try{
    Import-Module Microsoft.PowerShell.Management;Import-Module Microsoft.PowerShell.Utility
    if(Test-Path Function:\Get-FileHash){Remove-Item Function:\Get-FileHash -ErrorAction Stop}
    $PSModuleAutoLoadingPreference='None';$env:PSModulePath=''
+   function Get-FileHash {throw 'Get-FileHash is unavailable in the fixture.'}
    . ([IO.Path]::Combine($Package,'PowerShell-Compat.ps1'))
    $global:AC8FixtureRealHash=(Get-Command Get-AC8FileHash).ScriptBlock
    # Replace only the fake EXE's expected hash; all package files use real SHA256.
@@ -92,12 +95,12 @@ try{
     & $global:AC8FixtureRealHash -LiteralPath $LiteralPath
    }
    function Get-Process {param($Name,$ErrorAction) return $null}
-   & (Join-Path $Package 'Gui-Worker.ps1') -Action Check -Root $Package -GamePath $Game -SteamPath $Steam -MissileMode guidance
+   & (Join-Path $Package 'Gui-Worker.ps1') -Action Check -Root $Package -GamePath $Game -SteamPath $Steam -MissileMode none
   }finally{$env:PSModulePath=$oldPath}
  }).AddArgument($package).AddArgument($game).AddArgument($steam)
  $result=@($ps.Invoke());if($ps.HadErrors -or !$result[-1].Success){throw ('Isolated GUI check failed: '+($ps.Streams.Error -join ';')+' result='+($result[-1] | ConvertTo-Json -Compress))}
 }finally{$ps.Dispose()}
-Write-Host 'PASS actual GUI worker in isolated runspace with missing Get-FileHash and empty module path'
+Write-Host 'PASS actual GUI worker in isolated runspace with unavailable Get-FileHash and empty module path'
 $lock=Enter-AC8Operation $game
 $other=[PowerShell]::Create()
 try{

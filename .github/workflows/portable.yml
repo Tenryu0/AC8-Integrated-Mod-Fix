@@ -1,0 +1,106 @@
+name: Build the Windows x64 portable package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - v2.5.3-26581806-unofficial-r1
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      AC8_PORTABLE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r1-Portable
+      AC8_SOURCE_NAME: AC8-Integrated-Mod-v2.5.3-26581806-unofficial-r1-Source
+      AC8_UPSTREAM_SHA256: 3C3C0A8F371FB90251EEBC9A7F95FD8EAA1D2B5D3F6F085A2F39E98D42D739F8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      - name: Install test dependencies and check source
+        shell: powershell
+        run: |
+          python -m pip install -r requirements-dev.txt
+          if ($LASTEXITCODE) { throw 'Installing the test dependencies failed.' }
+          python -X utf8 scripts/validate-source.py
+          if ($LASTEXITCODE) { throw 'Source checks failed.' }
+          python -X utf8 tools/check-localization.py
+          if ($LASTEXITCODE) { throw 'Localization checks failed.' }
+      - name: Fetch and verify the pinned portable runtime
+        shell: powershell
+        run: |
+          $download=Join-Path $env:RUNNER_TEMP 'ac8-upstream'
+          $null=New-Item -ItemType Directory -Path $download -Force
+          $zip=Join-Path $download 'AC8-Integrated-v2.5.3-share.zip'
+          $shareUri='https://github.com/CreeperUX/AC8-Integrated-Mod/releases/download/v2.5.3/AC8-Integrated-v2.5.3-share.zip'
+          Invoke-WebRequest -Uri $shareUri -OutFile $zip -UseBasicParsing
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:AC8_UPSTREAM_SHA256) {
+            throw 'Upstream runtime archive hash changed.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $download
+          $runtime=Join-Path $download 'AC8-Integrated-v2.5.3-share/payload'
+          $redist=Join-Path $download 'VC_redist.x64.exe'
+          $redistInfo=(Get-Content runtime-dependencies.json -Raw | ConvertFrom-Json).visual_cpp_redistributable
+          Invoke-WebRequest -Uri $redistInfo.url -OutFile $redist -UseBasicParsing
+          if ((Get-FileHash -LiteralPath $redist -Algorithm SHA256).Hash -ne $redistInfo.sha256) {
+            throw 'The Microsoft runtime redistributable hash changed.'
+          }
+          $signature=Get-AuthenticodeSignature -LiteralPath $redist
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'The Microsoft runtime redistributable signature could not be verified.'
+          }
+          "AC8_RUNTIME_ROOT=$runtime" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
+          "AC8_REDIST=$redist" | Out-File -FilePath $env:GITHUB_ENV -Encoding UTF8 -Append
+      - name: Build MouseAim with MSVC 14.44 and run the native tests
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%I in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "AC8_VS_PATH=%%I"
+          if not defined AC8_VS_PATH exit /b 1
+          call "%AC8_VS_PATH%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44
+          if errorlevel 1 exit /b 1
+          call native\test.cmd
+          if errorlevel 1 exit /b 1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%GITHUB_WORKSPACE%\tests\Test-NativeBinary.ps1" -Dll build\ac8_mouse_aim_010.dll -Runtime "%AC8_RUNTIME_ROOT%\Game\Binaries\Win64\ue4ss\UE4SS.dll" -ReportDirectory "%GITHUB_WORKSPACE%\dist\checks"
+          if errorlevel 1 exit /b 1
+          call launcher\build.cmd
+          if errorlevel 1 exit /b 1
+      - name: Test the launcher, configuration and Lua integration
+        shell: powershell
+        run: |
+          .\tests\Test-Launcher.ps1
+          .\tests\Test-Keybindings.ps1
+          .\tests\Test-MouseSettings.ps1
+          foreach ($test in @('test_helmet.py','test_native_style.py','test_observation.py','test_view_context.py')) {
+            python -X utf8 (Join-Path 'tests' $test)
+            if ($LASTEXITCODE) { throw "Lua integration test failed: $test" }
+          }
+      - name: Build and verify the portable package
+        shell: powershell
+        run: |
+          $output=Join-Path $PWD ('dist/'+$env:AC8_PORTABLE_NAME)
+          python -X utf8 scripts/build-package.py --runtime-root $env:AC8_RUNTIME_ROOT --vc-redist $env:AC8_REDIST --output $output
+          if ($LASTEXITCODE) { throw 'Portable package build failed.' }
+          .\tests\Test-PortableCompatibility.ps1 -PackageRoot $output
+          Copy-Item -LiteralPath 'native/build/checked-results.json' -Destination 'dist/checks/native-regression-results.json'
+          Copy-Item -LiteralPath 'native/build/ac8_mouse_aim_010.dll' -Destination 'dist/ac8_mouse_aim_010.dll'
+          $sourceZip=Join-Path $PWD ('dist/'+$env:AC8_SOURCE_NAME+'.zip')
+          git archive --format=zip "--prefix=$($env:AC8_SOURCE_NAME)/" -o "$sourceZip" HEAD
+          if ($LASTEXITCODE) { throw 'Source archive creation failed.' }
+          Get-Content -LiteralPath ($output+'.zip.sha256') | Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.AC8_PORTABLE_NAME }}
+          path: |
+            dist/${{ env.AC8_PORTABLE_NAME }}.zip
+            dist/${{ env.AC8_PORTABLE_NAME }}.zip.sha256
+            dist/${{ env.AC8_SOURCE_NAME }}.zip
+            dist/ac8_mouse_aim_010.dll
+            dist/checks/
+          if-no-files-found: error

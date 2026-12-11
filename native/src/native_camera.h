@@ -4,16 +4,19 @@
 // slot 241 update, the camera cache getter and the actor function whose +0x19 reads the root component. Steam build
 // 26002268's were found from 25201480's code by masked signatures (one match each), and its field offsets (0x1A0,
 // 0x220, 0x14A0, 0x14D0) are unchanged in both builds' reflected layouts.
-struct CameraBuild {DWORD stamp,image;uintptr_t vtable,update,cache,actor;};
+struct CameraBuild {DWORD stamp,image;uintptr_t vtable,update,cache,actor;bool check_live_layout=false;};
 constexpr CameraBuild camera_builds[]={
     {0x6AA0E27D,0x2195A000,0xC9D3160,0x70C8ED0,0x48FC6B0,0x3FD7430},  // Steam build 25201480
     {0x6AD2D0A7,0x215A2000,0xC9BCE20,0x70B4960,0x48EF260,0x3FCABB0},  // Steam build 26002268
+    // The actor RVA is an estimate from Issue #13. Its fingerprint must pass before registration.
+    {0x6AF3D2BA,0x215F4000,0xC9E94E0,0x70BB590,0x48F1170,0x3FCD550,true},  // Steam build 26581806
 };
 inline const CameraBuild* camera_build_for(DWORD stamp,DWORD image){
     for(const auto& b:camera_builds)if(b.stamp==stamp&&b.image==image)return &b;
     return nullptr;
 }
 uintptr_t camera_vtable_rva=camera_builds[0].vtable;  // the running build's, once install_native_camera matched it
+bool native_camera_registered=false,native_camera_check_live_layout=false;
 using CameraUpdate = void(__fastcall*)(void*,float);
 CameraUpdate original_camera_update=nullptr;
 struct CameraCommand { uintptr_t manager=0,pawn=0; double p=0,y=0,r=0; ULONGLONG tick=0; };
@@ -22,13 +25,17 @@ CameraCommand camera_command;
 // A rejected frame (seen on the transition frame into a Mission005 cutscene) only pauses the override: the
 // next attempt waits native_camera_retry_ms and must again pass every gate and validity check. It used to
 // disable the camera (and the final camera/HUD snapshot) for the rest of the session.
-bool native_camera_fault=false;
+std::atomic<bool> native_camera_fault{false};
 ULONGLONG native_camera_retry_tick=0;unsigned native_camera_rejects=0;
 constexpr ULONGLONG native_camera_retry_ms=500;
 // Which validity check rejected the last attempt (logged; the original log could not tell).
-enum NativeCameraReject {CAM_OK=0,CAM_VTABLE,CAM_ROOT,CAM_FOV,CAM_ACTOR,CAM_POV,CAM_COMMAND,CAM_MODE,CAM_RIG_DISTANCE,CAM_EXCEPTION};
+enum NativeCameraReject {CAM_OK=0,CAM_VTABLE,CAM_ROOT,CAM_FOV,CAM_ACTOR,CAM_POV,CAM_COMMAND,CAM_MODE,CAM_RIG_DISTANCE,CAM_LIVE_LAYOUT,CAM_EXCEPTION};
 int native_camera_reject=CAM_OK,native_camera_fail_reason=CAM_OK;
-inline const char* native_camera_reject_name(int r){static const char* n[]={"ok","vtable","root component","fov","actor position","pov","camera command","view mode","rig distance/height","exception"};return r>=0&&r<=CAM_EXCEPTION?n[r]:"?";}
+inline const char* native_camera_reject_name(int r){static const char* n[]={"ok","vtable","root component","fov","actor position","pov","camera command","view mode","rig distance/height","live layout differs from reflected view","exception"};return r>=0&&r<=CAM_EXCEPTION?n[r]:"?";}
+void reset_native_camera_output() {
+    effective_fov_manager=0;
+    native_rig_reset_requested=true;
+}
 // Single game-thread publisher; try-lock also makes an unexpected concurrent
 // callback nonblocking. Old commands still expire at the original 250ms limit.
 bool receive_camera(uintptr_t manager,uintptr_t pawn,double p,double y,double r) {
@@ -86,13 +93,26 @@ bool apply_native_camera(void* manager,const CameraCommand& cmd,int mode,CameraS
         if(*reinterpret_cast<uintptr_t*>(manager)!=base+camera_vtable_rva) return false;
         native_camera_reject=CAM_ROOT;
         auto root=*reinterpret_cast<uintptr_t*>(cmd.pawn+0x1A0);
-        if(root<65536||(root&7)) return false;
+        if(root<65536 || root>0x00007fffffff0000ull || (root&7)) return false;
+        native_camera_reject=CAM_ACTOR;
         memcpy(sample.actor,reinterpret_cast<const void*>(root+0x220),sizeof(sample.actor));
+        for(double n:sample.actor)if(!std::isfinite(n)||std::abs(n)>1e12)return false;
+        native_camera_reject=CAM_POV;
         memcpy(sample.pov,static_cast<unsigned char*>(manager)+0x14A0,sizeof(sample.pov));
+        for(double n:sample.pov)if(!std::isfinite(n)||std::abs(n)>1e12)return false;
+        native_camera_reject=CAM_FOV;
         memcpy(&sample.fov,static_cast<unsigned char*>(manager)+0x14D0,sizeof(float));
-        native_camera_reject=CAM_FOV;if(!std::isfinite(sample.fov)||sample.fov<5||sample.fov>170)return false;
-        native_camera_reject=CAM_ACTOR;for(double n:sample.actor)if(!std::isfinite(n)||std::abs(n)>1e12)return false;
-        native_camera_reject=CAM_POV;for(double n:sample.pov)if(!std::isfinite(n)||std::abs(n)>1e12)return false;
+        if(!std::isfinite(sample.fov)||sample.fov<5||sample.fov>170)return false;
+        if(native_camera_check_live_layout) {
+            native_camera_reject=CAM_LIVE_LAYOUT;
+            // Lua samples the camera and pawn through reflection before this update. Allow for ordinary
+            // camera movement between samples, but reject a structurally implausible native pose.
+            const double dx=sample.pov[0]-sample.actor[0]-view_offset_x.load();
+            const double dy=sample.pov[1]-sample.actor[1]-view_offset_y.load();
+            const double dz=sample.pov[2]-sample.actor[2]-view_offset_z.load();
+            if(!(std::hypot(dx,dy,dz)<=20000))return false;
+            for(int i=3;i<6;++i)if(std::abs(sample.pov[i])>3600)return false;
+        }
         native_camera_reject=CAM_COMMAND;for(double n:{cmd.p,cmd.y,cmd.r})if(!std::isfinite(n)||std::abs(n)>1e9)return false;
         native_camera_reject=CAM_MODE;if(mode!=0&&mode!=1)return false;
         if(native_rig_reset_requested.exchange(false)||native_camera_rig.pawn!=cmd.pawn){
@@ -127,12 +147,19 @@ bool apply_native_camera(void* manager,const CameraCommand& cmd,int mode,CameraS
         const float zoomed=original_zoom_key?native_zoom.step(sample.fov,free_look_zoom.load(),zooming):custom_zoom.step(sample.fov,free_look_zoom.load(),zooming,dt);
         if(zoomed!=sample.fov){memcpy(static_cast<unsigned char*>(manager)+0x14D0,&zoomed,sizeof(float));sample.fov=zoomed;}
         return true;
-    } __except(EXCEPTION_EXECUTE_HANDLER) { native_camera_reject=CAM_EXCEPTION; return false; }
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        if(native_camera_reject==CAM_OK) native_camera_reject=CAM_EXCEPTION;
+        return false;
+    }
 }
 void __fastcall update_native_camera(void* manager,float dt) {
     original_camera_update(manager,dt);
     PerfSpan timing(perf_camera);
-    if(!running.load() || !active.load() || !enabled.load() || game_paused.load() || gaze_active.load() || context_suspended.load()) return;
+    if(!running.load()) return;
+    if(!active.load() || !enabled.load() || game_paused.load() || gaze_active.load() || context_suspended.load()) {
+        reset_native_camera_output();
+        return;
+    }
     CameraCommand cmd;
     {
         std::unique_lock<std::mutex> lock(camera_command_mutex,std::try_to_lock);
@@ -154,12 +181,16 @@ void __fastcall update_native_camera(void* manager,float dt) {
         log_line("native camera ownership: %s",reason?reason:"resumed");
         previous_reason=reason;
     }
-    if(reason) return;
+    if(reason) {
+        reset_native_camera_output();
+        return;
+    }
     const ULONGLONG attempt_tick=GetTickCount64();
     if(native_camera_fault && attempt_tick-native_camera_retry_tick<native_camera_retry_ms) return;
     CameraSample sample;
     if(!apply_native_camera(manager,cmd,camera_view_mode.load(),sample,dt)) {
         if(!native_camera_fault)log_line("native camera disabled: invalid live camera/aircraft data (%s); retrying every %llums",native_camera_reject_name(native_camera_reject),native_camera_retry_ms);
+        reset_native_camera_output();
         native_camera_fault=true;native_camera_retry_tick=attempt_tick;++native_camera_rejects;native_camera_fail_reason=native_camera_reject;
         return;
     }
@@ -184,28 +215,50 @@ void __fastcall update_native_camera(void* manager,float dt) {
     static bool reported=false;
     if(!reported) { reported=true; log_line("native camera POST-UPDATE ACTIVE: live aircraft position, final POV cache"); }
 }
-bool install_native_camera() {
-    auto* base=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
-    auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(base);
-    auto* nt=reinterpret_cast<IMAGE_NT_HEADERS64*>(base+dos->e_lfanew);
+const char* camera_registration_error(const unsigned char* base,const CameraBuild& build) {
     const unsigned char update_bytes[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x18,0x57,0x48,0x81,0xEC,0x40,0x01,0,0};
     const unsigned char cache_bytes[]={0x48,0x8D,0x81,0xA0,0x14,0,0,0xC3};
     const unsigned char actor_bytes[]={0x48,0x8B,0x81,0xA0,0x01,0,0};
-    const CameraBuild* build=camera_build_for(nt->FileHeader.TimeDateStamp,nt->OptionalHeader.SizeOfImage);
-    if(!build ||
-       memcmp(base+build->update,update_bytes,sizeof(update_bytes)) ||
-       memcmp(base+build->cache,cache_bytes,sizeof(cache_bytes)) ||
-       memcmp(base+build->actor+0x19,actor_bytes,sizeof(actor_bytes))) {
-        log_line("native camera refused: executable identity/signature mismatch"); return false;
+    if(!native_signature_matches(base+build.update,update_bytes)) return "update signature mismatch";
+    if(!native_signature_matches(base+build.cache,cache_bytes)) return "cache signature mismatch";
+    if(!native_signature_matches(base+build.actor+0x19,actor_bytes)) return "actor fingerprint mismatch";
+    return nullptr;
+}
+bool install_native_camera() {
+    auto* base=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    IMAGE_NT_HEADERS64 nt{};
+    const CameraBuild* build=read_x64_game_header(base,nt)?camera_build_for(nt.FileHeader.TimeDateStamp,nt.OptionalHeader.SizeOfImage):nullptr;
+    if(!build) {
+        log_line("native camera refused: unsupported executable identity (stamp=%08lX image=%08lX)",nt.FileHeader.TimeDateStamp,nt.OptionalHeader.SizeOfImage);
+        return false;
+    }
+    if(const char* reason=camera_registration_error(base,*build)) {
+        log_line("native camera refused: %s for image %08lX (actor RVA=%llX); stock view retained",reason,build->stamp,static_cast<unsigned long long>(build->actor));
+        return false;
     }
     auto slot=reinterpret_cast<void**>(base+build->vtable+241*sizeof(void*));
-    if(*slot!=base+build->update) { log_line("native camera refused: vtable slot already changed"); return false; }
-    camera_vtable_rva=build->vtable;
+    void* current=nullptr;
+    void* expected=base+build->update;
+    if(!read_native_value(slot,current) || current!=expected) { log_line("native camera refused: vtable slot already changed or unreadable (slot 241)"); return false; }
     DWORD protection=0;
-    if(!VirtualProtect(slot,sizeof(void*),PAGE_READWRITE,&protection)) return false;
-    original_camera_update=reinterpret_cast<CameraUpdate>(*slot);
-    InterlockedExchangePointer(slot,reinterpret_cast<void*>(&update_native_camera));
-    DWORD ignored=0; VirtualProtect(slot,sizeof(void*),protection,&ignored);
+    if(!VirtualProtect(slot,sizeof(void*),PAGE_READWRITE,&protection)) {
+        log_line("native camera refused: cannot write vtable slot 241 (win32=%lu)",GetLastError());
+        return false;
+    }
+    camera_vtable_rva=build->vtable;
+    native_camera_check_live_layout=build->check_live_layout;
+    original_camera_update=reinterpret_cast<CameraUpdate>(expected);
+    void* detour=reinterpret_cast<void*>(&update_native_camera);
+    const bool installed=InterlockedCompareExchangePointer(slot,detour,expected)==expected;
+    DWORD ignored=0;
+    if(!VirtualProtect(slot,sizeof(void*),protection,&ignored)) {
+        const DWORD error=GetLastError();
+        if(installed) InterlockedCompareExchangePointer(slot,expected,detour);
+        VirtualProtect(slot,sizeof(void*),protection,&ignored);
+        log_line("native camera refused: could not restore vtable protection (win32=%lu)",error);
+        return false;
+    }
+    if(!installed) { log_line("native camera refused: vtable slot 241 changed during registration"); return false; }
     log_line("native camera post-update registered for image %08lX; activation requires matching live manager and fresh pose",build->stamp);
     return true;
 }

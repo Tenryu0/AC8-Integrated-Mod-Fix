@@ -7,11 +7,9 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System
 . (Join-Path $PSScriptRoot 'Gui-Core.ps1')
 . (Join-Path $PSScriptRoot 'CreeperUX-Theme.ps1')
 . (Join-Path $PSScriptRoot 'Keybindings-GUI.ps1')
-. (Join-Path $PSScriptRoot 'ExtraMods-GUI.ps1')
 . (Join-Path $PSScriptRoot 'MouseAim-Settings.ps1')
-# Player data: the package folder when portable, <install>\data for the installed app (2.5.0).
+Assert-AC8PortableLayout $PSScriptRoot
 $script:dataRoot=Get-AC8DataRoot $PSScriptRoot
-$script:app=Get-AC8AppInfo $PSScriptRoot
 $reader=New-Object System.Xml.XmlNodeReader ([xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Launcher-GUI.xaml') -Raw -Encoding UTF8))
 $window=[Windows.Markup.XamlReader]::Load($reader)
 # Fit the initial window to the available desktop; the content scales down instead of scrolling.
@@ -24,12 +22,12 @@ $script:themeMode=$Theme
 Set-CreeperUXTheme $window $script:themeMode
 Set-AC8WindowIcon $window
 $script:controls=@{}
-foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','GuidanceOnly','MouseOnly','FullInstall','Check','Save','Start','CopyOption','LaunchOption','Recover','OpenLogs','StatusTitle','StatusMessage','StatusCard','BusyBar','PreviewRoot','ThemeToggle','StatusMark','ModeDescription','Detect','GameCandidates','SteamCandidates','PackageVersion','DisableMod','EnableMod','Keybindings','FlightRecording','ExtraMods','AppUpdate','AppRepair','AutoUpdate'){$script:controls[$name]=$window.FindName($name)}
+foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Save','Start','CopyOption','LaunchOption','Recover','OpenLogs','StatusTitle','StatusMessage','StatusCard','BusyBar','PreviewRoot','ThemeToggle','StatusMark','ModeDescription','Detect','GameCandidates','SteamCandidates','PackageVersion','DisableMod','EnableMod','Keybindings','FlightRecording'){$script:controls[$name]=$window.FindName($name)}
 $script:worker=$null;$script:async=$null;$script:option=''
 $infoPath=Join-Path $PSScriptRoot 'package-info.json'
 if(Test-Path -LiteralPath $infoPath){
  $info=Get-Content -LiteralPath $infoPath -Raw -Encoding UTF8 | ConvertFrom-Json
- if($info.version){$label=switch($info.status){'prerelease'{'预发布'} 'release'{'正式版'} 'beta'{'Beta 测试版'} default{'候选'}};$script:controls.PackageVersion.Text=[string]$info.version+' · '+$label+$(if($script:app){' · 安装版'}else{''})}
+ if($info.version){$script:controls.PackageVersion.Text=[string]$info.version+' · 非官方便携版'}
 }
 
 function Set-AC8GuiStatus([string]$Title,[string]$Message,[bool]$Success=$true){
@@ -39,7 +37,7 @@ function Set-AC8GuiStatus([string]$Title,[string]$Message,[bool]$Success=$true){
  $script:controls.StatusMark.SetResourceReference([Windows.Controls.Border]::BackgroundProperty,$key)
 }
 function Set-AC8GuiBusy([bool]$Busy){
- foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','GuidanceOnly','MouseOnly','FullInstall','Check','Detect','Save','Start','Recover','GameCandidates','SteamCandidates','DisableMod','EnableMod','Keybindings','FlightRecording','ExtraMods','AppUpdate','AppRepair','AutoUpdate'){$script:controls[$name].IsEnabled=!$Busy}
+ foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Detect','Save','Start','Recover','GameCandidates','SteamCandidates','DisableMod','EnableMod','Keybindings','FlightRecording'){$script:controls[$name].IsEnabled=!$Busy}
  $script:controls.BusyBar.IsIndeterminate=[Windows.SystemParameters]::ClientAreaAnimation
  $script:controls.BusyBar.Value=50
  $script:controls.BusyBar.Visibility=if($Busy){'Visible'}else{'Collapsed'}
@@ -47,10 +45,10 @@ function Set-AC8GuiBusy([bool]$Busy){
 function Start-AC8GuiWork([string]$Action,[bool]$Confirm=$false){
  if($script:worker){return}
  Set-AC8GuiBusy $true
- if($Action -ne 'UpdateAuto'){Set-AC8GuiStatus '正在处理…' '请稍候，完成后会在这里显示结果。'}
+ Set-AC8GuiStatus '正在处理…' '请稍候，完成后会在这里显示结果。'
  try {
   $script:worker=[PowerShell]::Create()
-  [void]$script:worker.AddCommand((Join-Path $PSScriptRoot 'Gui-Worker.ps1')).AddParameter('Action',$Action).AddParameter('Root',$PSScriptRoot).AddParameter('GamePath',$script:controls.GamePath.Text).AddParameter('SteamPath',$script:controls.SteamPath.Text).AddParameter('MissileMode',(Get-AC8GuiSelectedMode $script:controls)).AddParameter('ConfirmRecovery',$Confirm)
+  [void]$script:worker.AddCommand((Join-Path $PSScriptRoot 'Gui-Worker.ps1')).AddParameter('Action',$Action).AddParameter('Root',$PSScriptRoot).AddParameter('GamePath',$script:controls.GamePath.Text).AddParameter('SteamPath',$script:controls.SteamPath.Text).AddParameter('ConfirmRecovery',$Confirm)
   $script:async=$script:worker.BeginInvoke()
   $timer.Start()
  }catch{
@@ -67,10 +65,7 @@ $timer.Add_Tick({
   $results=@($script:worker.EndInvoke($script:async))
   if(!$results.Count){throw '后台操作没有返回结果，请检查诊断记录。'}
   $result=$results[-1]
-  # Automatic update check: only the version badge changes, the status card keeps the previous result.
-  if($result.PSObject.Properties['Quiet'] -and $result.Quiet){if($result.Update){$script:controls.PackageVersion.Text+=' · 可更新到 '+$result.Update};return}
   Set-AC8GuiStatus $result.Title $result.Message ([bool]$result.Success)
-  if($result.PSObject.Properties['Update'] -and $result.Update -and $result.Installed -and !$SmokeTest){$script:pendingAppUpdate=$result.Update}
   if($result.GameRoot){$script:controls.GamePath.Text=$result.GameRoot}
   if($result.SteamPath){$script:controls.SteamPath.Text=$result.SteamPath}
   if($result.PSObject.Properties['GameCandidates']){
@@ -85,30 +80,9 @@ $timer.Add_Tick({
  }catch{Set-AC8GuiStatus '操作未完成' $_.Exception.Message $false}
  finally{
   $script:worker.Dispose();$script:worker=$null;$script:async=$null;Set-AC8GuiBusy $false
-  if($script:pendingAppUpdate){$version=$script:pendingAppUpdate;$script:pendingAppUpdate=$null;Request-AC8AppUpdate $version}
-  elseif($script:autoUpdatePending){$script:autoUpdatePending=$false;Start-AC8GuiWork 'UpdateAuto'}
   if($SmokeTest -and $script:smokeFrame){$script:smokeFrame.Continue=$false}
  }
 })
-# Installed app (2.5.0): updates, repair and rollback run in the host's console; the launcher closes meanwhile.
-function Start-AC8HostConsole([string]$HostAction){
- $hostScript=[IO.Path]::Combine($script:app.InstallRoot,'Host.ps1')
- Start-Process -FilePath ([IO.Path]::Combine($PSHOME,'powershell.exe')) -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+$hostScript+'"'),'-Action',$HostAction,'-Yes')
- $window.Close()
-}
-function Request-AC8AppUpdate([string]$Version){
- $message='发现新版本 '+$Version+'。'+"`n`n"+'确认后启动器会关闭，并在控制台中下载、校验签名和哈希后安装。设置、键位、附加 Mod 和飞行记录都会保留，完成后自动重新打开启动器。'
- if(Show-CreeperUXConfirmation $window $message -Title ('更新到 '+$Version) -ConfirmText '更新' -WindowTitle 'AC8 · 更新'){Start-AC8HostConsole 'Update'}
-}
-function Update-AC8GuiModeDescription {
- $mode=Get-AC8GuiSelectedMode $script:controls
- $script:controls.ModeDescription.Text=switch($mode){
-  'guidance'{'仅调整比例引导，保留原版性能、近炸设置与外观。'}
-  'full'{'启用比例引导、性能强化、近炸设置与外观替换。'}
-  'none'{'仅安装鼠标飞控，所有导弹保持原版。'}
- }
-}
-foreach($name in 'GuidanceOnly','FullInstall','MouseOnly'){$script:controls[$name].Add_Checked({Update-AC8GuiModeDescription})}
 $script:controls.ThemeToggle.Content=if($Theme -eq 'dark'){'切换浅色'}else{'切换深色'}
 $script:controls.ThemeToggle.Add_Click({
  $script:themeMode=if($script:themeMode -eq 'dark'){'light'}else{'dark'}
@@ -153,29 +127,7 @@ $script:controls.FlightRecording.Add_Click({
   else{Set-AC8GuiStatus '已关闭飞行记录' '下次启动生效。只保留文字日志，不再保存 FE／Shadow 记录。'}
  }catch{$script:controls.FlightRecording.IsChecked=!$on;Set-AC8GuiStatus '设置未保存' $_.Exception.Message $false}
 })
-# Extra UE4SS mods: the management dialog (2.5.0; add, enable/disable, remove), then what the next launch will load.
-$script:controls.ExtraMods.Add_Click({
- try{
-  $null=Show-AC8ExtraModsDialog $script:dataRoot $window $script:themeMode
-  $found=@(Get-AC8ExtraMods $script:dataRoot);$ok=@($found | Where-Object {!$_.Problem});$bad=@($found | Where-Object {$_.Problem -and !$_.Name.StartsWith('_')})
-  $message=if($ok.Count){'下次启动将随本包加载：'+(($ok | ForEach-Object {$_.Name+'（'+$_.Kind+'）'}) -join '、')+'。'}else{'没有会加载的附加 Mod。可以在“附加 Mod”中添加 zip 或文件夹。'}
-  if($bad.Count){$message+=' 不会加载：'+(($bad | ForEach-Object {$_.Name+'（'+$_.Problem+'）'}) -join '、')+'。'}
-  Set-AC8GuiStatus ('附加 Mod：'+$ok.Count+' 个可加载') $message
- }catch{Set-AC8GuiStatus '附加 Mod 未打开' $_.Exception.Message $false}
-})
 $script:controls.Save.Add_Click({Start-AC8GuiWork 'Save'})
-$script:controls.AppUpdate.Add_Click({Start-AC8GuiWork 'UpdateCheck'})
-if($script:app){$script:controls.AppRepair.Visibility='Visible'}
-$script:controls.AppRepair.Add_Click({
- $message='将打开“检查并修复”控制台并关闭启动器：检查程序文件、设置、游戏目录和 Steam 启动选项，能修复的自动修复。'+"`n`n"+'游戏运行中请先退出游戏。'
- if(Show-CreeperUXConfirmation $window $message -Title '检查并修复' -ConfirmText '开始检查' -WindowTitle 'AC8 · 检查并修复'){Start-Process -FilePath ([IO.Path]::Combine($PSHOME,'powershell.exe')) -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"'+[IO.Path]::Combine($script:app.InstallRoot,'Host.ps1')+'"'),'-Action','Repair');$window.Close()}
-})
-try{$script:controls.AutoUpdate.IsChecked=[bool](Read-AC8AppSettings $PSScriptRoot).auto_update_check}catch{$script:controls.AutoUpdate.IsEnabled=$false}
-$script:controls.AutoUpdate.Add_Click({
- try{$settings=Read-AC8AppSettings $PSScriptRoot;$settings.auto_update_check=[bool]$script:controls.AutoUpdate.IsChecked;Save-AC8AppSettings $PSScriptRoot $settings
-  Set-AC8GuiStatus $(if($settings.auto_update_check){'已开启自动检查更新'}else{'已关闭自动检查更新'}) '打开启动器时最多每天检查一次 GitHub 上的最新正式版，只读取发布信息。'}
- catch{Set-AC8GuiStatus '设置未保存' $_.Exception.Message $false}
-})
 $script:controls.Start.Add_Click({Start-AC8GuiWork 'Start'})
 $script:controls.Recover.Add_Click({
  $message="将检查当前游戏路径中的加载器，先备份校验再清理。`n`n请确认这些残留属于 AC8 Integrated。若安装过其他 Mod 或不清楚来源，请取消。`n`n游戏路径："+$script:controls.GamePath.Text
@@ -195,14 +147,6 @@ $window.Add_Closing({param($sender,$event)
  if($script:worker){$event.Cancel=$true;Set-AC8GuiStatus '请等待当前操作完成' '检查或清理仍在进行，完成后即可关闭窗口。'}
 })
 if($SmokeTest){
- # Exercise all three actual mutually-exclusive radio controls and legacy configuration migration.
- foreach($mode in 'guidance','full','none'){
-  Set-AC8GuiSelectedMode $script:controls $mode
-  if((Get-AC8GuiSelectedMode $script:controls) -ne $mode){throw 'GUI installation mode mapping failed'}
-  $checked=@('GuidanceOnly','FullInstall','MouseOnly' | Where-Object {$script:controls[$_].IsChecked})
-  if($checked.Count -ne 1 -or !$script:controls.ModeDescription.Text){throw 'GUI mode selection is not exclusive or lacks description'}
- }
- Set-AC8GuiSelectedMode $script:controls (Read-FeatureSettings (Join-Path $script:dataRoot 'features.ini')).MissileMode
  # Verify the token adapter and actual theme button before the background-action smoke.
  $before=$script:themeMode
  $script:controls.ThemeToggle.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
@@ -237,8 +181,6 @@ if($RenderPreview){
  if(!$PreviewPath){throw 'RenderPreview requires PreviewPath'}
  $script:controls.GamePath.Text='D:\Games\ACE COMBAT 8'
  $script:controls.SteamPath.Text='C:\Steam\steam.exe'
- Set-AC8GuiSelectedMode $script:controls 'guidance'
- Update-AC8GuiModeDescription
  $script:controls.LaunchOption.Text='"D:\Mods\AC8-Integrated\Start-AC8-From-Steam.cmd" %command%'
  $script:controls.CopyOption.IsEnabled=$true
  Set-AC8GuiStatus '界面预览 · 尚未执行检查' '示例路径仅用于展示。选择实际游戏位置后，可检查环境并保存设置。'
@@ -260,8 +202,6 @@ if($RenderPreview){
 try{
  $script:controls.GamePath.Text=Get-AC8GuiSavedPath $PSScriptRoot 'game-path.txt'
  $script:controls.SteamPath.Text=Get-AC8GuiSavedPath $PSScriptRoot 'steam-path.txt'
- Set-AC8GuiSelectedMode $script:controls (Read-FeatureSettings (Join-Path $script:dataRoot 'features.ini')).MissileMode
- Update-AC8GuiModeDescription
  $script:option=Get-AC8GuiSavedPath $PSScriptRoot 'Steam-Launch-Option.txt'
  if($script:option){$script:controls.LaunchOption.Text=$script:option;$script:controls.CopyOption.IsEnabled=$true}
 }catch{Set-AC8GuiStatus '读取设置未完成' $_.Exception.Message $false}
@@ -271,7 +211,6 @@ try{$key=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetByte
 $created=$false;$mutex=New-Object Threading.Mutex($true,('Local\AC8Gui-'+$key),[ref]$created)
 if(!$created){[void][Windows.MessageBox]::Show('此整合包的玩家工具已经打开。','AC8');$mutex.Dispose();exit 0}
 $script:autoDiscoveryStarted=$false
-$script:autoUpdatePending=$false;try{$script:autoUpdatePending=Test-AC8UpdateCheckDue $PSScriptRoot}catch{}
 $window.Add_ContentRendered({if(!$script:autoDiscoveryStarted){$script:autoDiscoveryStarted=$true;Start-AC8GuiWork 'Discover'}})
 try{[void]$window.ShowDialog()}finally{$timer.Stop();$mutex.ReleaseMutex();$mutex.Dispose()}
 

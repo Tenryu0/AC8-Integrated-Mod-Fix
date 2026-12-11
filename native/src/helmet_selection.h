@@ -1,4 +1,4 @@
-// AC8 builds 25201480 and 26002268. SelectTarget(bool bForcedSelect, LiveGameObject*
+// AC8 builds 25201480, 26002268 and 26581806. SelectTarget(bool bForcedSelect, LiveGameObject*
 // OverrideTarget, bool bForceBroadcast). Only the player release call site is
 // eligible; automatic, scripted and weapon-change calls retain stock behavior.
 #include <intrin.h>
@@ -6,10 +6,12 @@ namespace helmet {
 // Per build: image identity, SelectTarget's RVA, and the release call site's RVA (the call ends at site+0x14, its
 // return address). Build 26002268's were found from 25201480's code by masked signatures (one match each), and the
 // component offsets (0x1ae8, 0x750, 0x870) are unchanged in both builds' reflected layouts.
+// For 26581806, Issue #13 verified both signatures and call target; live component layout is checked per selection.
 struct Build {DWORD stamp,image;uintptr_t select,site;};
 constexpr Build builds[]={
     {0x6AA0E27D,0x2195A000,0x7296f40,0x7d630cc},  // Steam build 25201480
     {0x6AD2D0A7,0x215A2000,0x7283700,0x7d529cc},  // Steam build 26002268
+    {0x6AF3D2BA,0x215F4000,0x728E490,0x7D6EDAC},  // Steam build 26581806
 };
 inline const Build* build_for(DWORD stamp,DWORD image){
     for(const auto& b:builds)if(b.stamp==stamp&&b.image==image)return &b;
@@ -52,13 +54,22 @@ bool install_absolute(unsigned char* target,void* detour,Select& trampoline_out)
 bool current_member(const Snapshot& s,uintptr_t component) {
     __try {
         if(!s.candidate||s.component!=component||s.pawn!=aircraft.load())return false;
-        if(*reinterpret_cast<uintptr_t*>(s.pawn+0x1ae8)!=component)return false;
+        if(*reinterpret_cast<uintptr_t*>(s.pawn+0x1ae8)!=component) {
+            log_line("HMD selection refused: live component differs from reflected owner; stock selection retained");
+            return false;
+        }
         if(*reinterpret_cast<uintptr_t*>(component+0x750)!=s.selected)return false;
         auto data=*reinterpret_cast<const uintptr_t**>(component+0x870);
         auto count=*reinterpret_cast<const int*>(component+0x878);
-        if(!data||count<0||count>4096)return false;
+        if(!data||count<0||count>4096 || (reinterpret_cast<uintptr_t>(data)&7)) {
+            log_line("HMD selection refused: invalid live candidate array; stock selection retained");
+            return false;
+        }
         for(int i=0;i<count;++i)if(data[i]==s.candidate)return true;
-    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        log_line("HMD selection refused: unreadable live selection fields; stock selection retained");
+        return false;
+    }
     return false;
 }
 uintptr_t dispatch(uintptr_t caller,uintptr_t component,bool forced,uintptr_t target,bool broadcast) {
@@ -80,19 +91,27 @@ uintptr_t dispatch(uintptr_t caller,uintptr_t component,bool forced,uintptr_t ta
 uintptr_t __fastcall select(uintptr_t component,bool forced,uintptr_t target,bool broadcast) {
     return dispatch(reinterpret_cast<uintptr_t>(_ReturnAddress()),component,forced,target,broadcast);
 }
+const char* registration_error(const unsigned char* base,const Build& build) {
+    const unsigned char caller[]={0x48,0x8b,0x8b,0xe8,0x1a,0,0,0x45,0x33,0xc9,0x45,0x33,0xc0,0x33,0xd2,0xe8};
+    if(!native_signature_matches(base+build.select,entry_bytes)) return "SelectTarget entry";
+    if(!native_signature_matches(base+build.site,caller)) return "release caller";
+    int32_t call_offset=0;
+    if(!read_native_value(base+build.site+sizeof(caller),call_offset) ||
+       call_offset!=static_cast<int64_t>(build.select)-static_cast<int64_t>(build.site+0x14)) return "release call target";
+    return nullptr;
+}
 bool install() {
     auto base=reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
-    const unsigned char caller[]={0x48,0x8b,0x8b,0xe8,0x1a,0,0,0x45,0x33,0xc9,0x45,0x33,0xc0,0x33,0xd2,0xe8};
-    auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(base+reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-    const Build* build=build_for(nt->FileHeader.TimeDateStamp,nt->OptionalHeader.SizeOfImage);
-    bool match=false;
-    if(build) {
-        __try {match=memcmp(base+build->select,entry_bytes,sizeof(entry_bytes))==0 &&
-            memcmp(base+build->site,caller,sizeof(caller))==0 &&
-            *reinterpret_cast<const int32_t*>(base+build->site+0x10)==int32_t(build->select-(build->site+0x14));
-        } __except(EXCEPTION_EXECUTE_HANDLER) {match=false;}
+    IMAGE_NT_HEADERS64 nt{};
+    const Build* build=read_x64_game_header(base,nt)?build_for(nt.FileHeader.TimeDateStamp,nt.OptionalHeader.SizeOfImage):nullptr;
+    if(!build) {
+        log_line("HMD unavailable: unsupported executable identity (stamp=%08lX image=%08lX); stock selection retained",nt.FileHeader.TimeDateStamp,nt.OptionalHeader.SizeOfImage);
+        return false;
     }
-    if(!match){log_line("HMD unavailable: selection signature mismatch; stock selection retained");return false;}
+    if(const char* reason=registration_error(base,*build)) {
+        log_line("HMD unavailable: selection signature mismatch (%s); stock selection retained",reason);
+        return false;
+    }
     select_rva=build->select;release_return_rva=build->site+0x14;
     auto status=MH_CreateHook(base+select_rva,reinterpret_cast<void*>(&select),reinterpret_cast<void**>(&original));
     if(status==MH_ERROR_MEMORY_ALLOC){

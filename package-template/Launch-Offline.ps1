@@ -3,13 +3,12 @@ $ErrorActionPreference='Stop'
 if($CleanupOnly -and $CheckOnly){throw 'CleanupOnly and CheckOnly cannot be combined.'}
 $root=$PSScriptRoot
 . (Join-Path $root 'Install-Common.ps1')
+Assert-AC8PortableLayout $root
 # Package files come from $root; user data (settings, sessions, backups) from $data, the same folder when portable.
 $data=Get-AC8DataRoot $root
 function Assert-ModEnabled {
 if(!$CleanupOnly -and !$CheckOnly){
  $disabled=Test-Path -LiteralPath (Join-Path $data 'mod-disabled.flag')
- $parent=Split-Path $PSScriptRoot -Parent
- if((Test-Path -LiteralPath (Join-Path $parent 'AC8-Managed-Packages.json')) -and (Test-Path -LiteralPath (Join-Path $parent 'mod-disabled.flag'))){$disabled=$true}
  if($disabled){throw 'Mod disabled. Use Enable-Mod.cmd to restore offline mod mode.'}
 }
 }
@@ -74,7 +73,7 @@ if($validation.deploymentAllowed -ne $true){throw 'Candidate is gated off. No ga
 if(Test-Path -LiteralPath $statePath){Stop-AC8Problem 'OLD_SESSION' '上一次运行尚未完成清理。' '正常关闭游戏后运行 Cleanup-Offline.cmd，再从 Steam 或 Start.cmd 启动。'}
 if(Get-Process -Name AceCombat8 -ErrorAction SilentlyContinue){throw 'Game is already running.'}
 if(!(Get-Process -Name steam -ErrorAction SilentlyContinue)){throw 'Start Steam first.'}
-if(!(Get-AC8GameBuild $exe)){throw 'Game build mismatch. This candidate supports builds 25201480 and 26002268 only.'}
+if(!(Get-AC8GameBuild $exe)){throw 'Game build mismatch. Supported builds: 25201480, 26002268 and 26581806.'}
 foreach($n in 'dwmapi.dll','ue4ss','steam_appid.txt'){
  if(Test-Path -LiteralPath (Join-Path $w64 $n)){Stop-AC8Problem 'LOADER_CONFLICT' "检测到已有加载器：$n" '请从 Steam 或 Start.cmd 进入恢复流程，或运行 Recover-Cleanup.cmd 核对归属后清理。'}
 }
@@ -104,7 +103,7 @@ foreach($saveFile in $before){if((Get-AC8FileHash -LiteralPath (Join-Path $saveB
 foreach($migration in @(Invoke-AC8SettingsMigrations $data)){if($migration -eq 'war-default-2.5.0'){Write-Host 'SETTINGS: startup flight control is now WAR (default since 2.5). F4 switches to PEACE.'}}
 $mouseSettings=Read-MouseSettings (Join-Path $data 'MouseAim-Settings.ini')
 . (Join-Path $root 'Feature-Settings.ps1')
-$features=Read-FeatureSettings (Join-Path $data 'features.ini')
+$features=[pscustomobject]@{MissileMode='none';MissileEnhancement=$false;ExpectedFields=0}
 $readinessPattern=Get-FeatureReadinessPattern $features
 $features | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $results 'feature-selection.json') -Encoding UTF8
 $payload=Join-Path $root 'payload/Game/Binaries/Win64'
@@ -112,18 +111,14 @@ $payload=Join-Path $root 'payload/Game/Binaries/Win64'
 $sha=[Security.Cryptography.SHA256]::Create()
 try{$appidHash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes("2288340`r`n"))).Replace('-','')}finally{$sha.Dispose()}
 $planned=@([pscustomobject]@{Name='dwmapi.dll';SHA256=(Get-AC8FileHash -LiteralPath (Join-Path $payload 'dwmapi.dll')).Hash},[pscustomobject]@{Name='steam_appid.txt';SHA256=$appidHash})
-$state=[pscustomobject]@{Id=$id;Win64=$w64;Results=$results;Files=$planned;PID=$null;ExtraMods=@()}
+$state=[pscustomobject]@{Id=$id;Win64=$w64;Results=$results;Files=$planned;PID=$null}
 Write-AC8Json $state $statePath
 $launchFailure=$null
 $stage='准备加载器'
 try {
  New-Item -ItemType Directory -Path (Join-Path $w64 'ue4ss') | Out-Null
  Set-Content -LiteralPath (Join-Path $w64 'ue4ss/AC8SourceInit-owner.txt') -Value $id -Encoding ASCII
- $extraMods=@(Get-AC8ExtraMods $data)
- Install-SelectedUE4SS (Join-Path $payload 'ue4ss') (Join-Path $w64 'ue4ss') $features $extraMods
- # Cleanup removes deployed extra-mod copies that still match ue4ss-mods instead of archiving them (2.5.2).
- $state.ExtraMods=@($extraMods | Where-Object {!$_.Problem} | ForEach-Object {[pscustomobject]@{Name=$_.Name;Source=$_.Path}})
- Write-AC8Json $state $statePath
+ Install-SelectedUE4SS (Join-Path $payload 'ue4ss') (Join-Path $w64 'ue4ss') $features
  Apply-MouseSettings $mouseSettings (Join-Path $w64 'ue4ss/Mods/AC8MouseAim')
  . (Join-Path $root 'Keybinding-Settings.ps1')
  $bindings=Read-AC8Keybindings (Join-Path $data 'Keybindings.ini')
@@ -131,19 +126,15 @@ try {
  $stage="写入加载器 $(Join-Path $w64 'dwmapi.dll')"
  Copy-Item -LiteralPath (Join-Path $payload 'dwmapi.dll') -Destination $w64
  Write-AC8Json $state $statePath
- Set-Content -LiteralPath (Join-Path $w64 'steam_appid.txt') -Value '2288340' -Encoding ASCII
+ [IO.File]::WriteAllText((Join-Path $w64 'steam_appid.txt'),"2288340`r`n",[Text.Encoding]::ASCII)
  Write-AC8Json $state $statePath
  $stage='核对部署的 DLL'
  $blocked=@(Get-AC8MissingDeployedDlls $payload $w64)
- if($blocked.Count){Stop-AC8Problem 'AV_BLOCKED' ('刚部署的 DLL 缺失或被改动：'+($blocked -join '、')) '很可能被安全软件隔离或拦截。请在 Windows 安全中心 → 病毒和威胁防护 → 保护历史中查看；确认是误报后恢复文件，必要时把游戏的 Win64 目录加入排除项，再重新启动。不要关闭安全软件。'}
+ if($blocked.Count){Stop-AC8Problem 'AV_BLOCKED' ('刚部署的 DLL 缺失或被改动：'+($blocked -join '、')) '很可能被安全软件隔离或拦截。请在 Windows 安全中心 → 病毒和威胁防护 → 保护历史中查看；确认是误报后恢复文件，再重新启动。不要关闭安全软件。'}
  $env:SteamAppId='2288340';$env:SteamGameId='2288340';$env:EOS_USE_ANTICHEATCLIENTNULL='1'
  $banner=Get-AC8ConsoleBanner $root $validation
  Write-Host $banner.Title
  Write-Host $banner.Keys
- Write-Host ('FEATURES: mouse flight; missile mode='+$features.MissileMode)
- $usableExtra=@($extraMods | Where-Object {!$_.Problem})
- if($extraMods.Count){Write-Host ('EXTRA UE4SS MODS (ue4ss-mods): '+$(if($usableExtra.Count){($usableExtra | ForEach-Object {$_.Name+' ['+$_.Kind+']'}) -join ', '}else{'none loaded'}))}
- foreach($skipped in @($extraMods | Where-Object {$_.Problem})){Write-Host ('  skipped '+$skipped.Name+': '+$skipped.Problem) -ForegroundColor Yellow}
  $stage='启动游戏'
  $game=Start-Process -FilePath $exe -WorkingDirectory $w64 -WindowStyle Normal -PassThru
  $state.PID=$game.Id
@@ -160,13 +151,13 @@ try {
   [void]$game.WaitForExit(500)
  }
  if($ready){
-  if($features.MissileEnhancement){Write-Host ('[SOURCE READY] mode='+$features.MissileMode+' verified='+$features.ExpectedFields+'; actual missile behavior depends on game mechanics.')}else{Write-Host '[MOUSE READY] Mouse module loaded; original missile behavior preserved.'}
+  Write-Host '[MOUSE READY] Mouse module loaded. Check mouse-aim-status.txt for native controller, F2 and F3 readiness.'
   Write-Host $banner.Ready
  }elseif(!$game.HasExited){
-  Write-Host '[NOT READY] The selected feature set has not reported readiness. Check the archived log.'
-  Write-Host ('  '+(Get-AC8ReadinessDiagnosis $runtimeLog $features @(Get-AC8MissingDeployedDlls $payload $w64) ([bool]@($extraMods | Where-Object {!$_.Problem}).Count))) -ForegroundColor Yellow
+  Write-Host '[NOT READY] The mouse module has not reported readiness. Check the archived log.'
+  Write-Host ('  '+(Get-AC8ReadinessDiagnosis $runtimeLog $features @(Get-AC8MissingDeployedDlls $payload $w64))) -ForegroundColor Yellow
  }else{
-  Write-Host '[EXITED] Game ended before source initialization readiness. Log will be preserved.'
+  Write-Host '[EXITED] Game ended before the mouse module reported readiness. Log will be preserved.'
  }
  $game.WaitForExit()
  }catch{

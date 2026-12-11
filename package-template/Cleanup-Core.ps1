@@ -61,7 +61,7 @@ function Invoke-AC8Cleanup {
  if(!(Test-Path -LiteralPath (Join-Path $w64 'AceCombat8.exe') -PathType Leaf)){throw 'Select the game root containing Game/Binaries/Win64/AceCombat8.exe.'}
  Assert-AC8NoLinks $w64
  $backup=[IO.Path]::GetFullPath($BackupRoot).TrimEnd('\','/')
- if($backup.Equals($game,[StringComparison]::OrdinalIgnoreCase) -or $backup.StartsWith($game+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Cleanup backup must be outside the game directory.'}
+ if($backup.Equals($game,[StringComparison]::OrdinalIgnoreCase) -or $backup.StartsWith($game+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Cleanup backup must be outside the game directory.'}
  if($State -and [IO.Path]::GetFullPath([string]$State.Win64) -ne $w64){throw 'Session game path changed; refusing cleanup.'}
  $names=@('dwmapi.dll','ue4ss','steam_appid.txt')
  $present=@($names | Where-Object {Test-Path -LiteralPath (Join-Path $w64 $_)})

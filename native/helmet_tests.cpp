@@ -22,7 +22,23 @@ int main(){
     // and before an install the addresses are build 25201480's.
     assert(helmet::build_for(0x6AD2D0A7,0x215A2000)&&helmet::build_for(0x6AD2D0A7,0x215A2000)->site+0x14==0x7d529e0);
     assert(helmet::build_for(0x6AA0E27D,0x2195A000)&&helmet::build_for(0x6AA0E27D,0x2195A000)->site+0x14==0x7d630e0);
+    const auto* season_two=helmet::build_for(0x6AF3D2BA,0x215F4000);
+    assert(season_two&&season_two->select==0x728E490&&season_two->site==0x7D6EDAC);
+    assert(!helmet::build_for(0x6AF3D2BA,0x215A2000));
     assert(!helmet::build_for(0x6AA0E27D,0x215A2000)&&helmet::release_return_rva==0x7d630e0&&helmet::select_rva==0x7296f40);
+    std::array<unsigned char,0x100> image{};
+    const helmet::Build layout{season_two->stamp,season_two->image,0x20,0x60};
+    const unsigned char caller_bytes[]={0x48,0x8b,0x8b,0xe8,0x1a,0,0,0x45,0x33,0xc9,0x45,0x33,0xc0,0x33,0xd2,0xe8};
+    memcpy(image.data()+layout.select,helmet::entry_bytes,sizeof(helmet::entry_bytes));
+    memcpy(image.data()+layout.site,caller_bytes,sizeof(caller_bytes));
+    assert(strcmp(helmet::registration_error(image.data(),layout),"release call target")==0);
+    const int32_t release_offset=-0x54;
+    memcpy(image.data()+layout.site+sizeof(caller_bytes),&release_offset,sizeof(release_offset));
+    assert(!helmet::registration_error(image.data(),layout));
+    image[layout.site]=0;
+    assert(strcmp(helmet::registration_error(image.data(),layout),"release caller")==0);
+    image[layout.select]=0;
+    assert(strcmp(helmet::registration_error(image.data(),layout),"SelectTarget entry")==0);
     alignas(8) std::array<unsigned char,0x1b00> pawn{};
     alignas(8) std::array<unsigned char,0x900> component{};
     uintptr_t items[]={0x20000,0x30000};

@@ -109,7 +109,7 @@ Pass 'session archive keeps logs, records DLL hashes instead of DLL copies'
 # On Windows a junction requires no developer mode or symlink privilege.
 $f=New-Fixture 'junction';$outside=Join-Path $root 'outside';New-Item -ItemType Directory -Path $outside | Out-Null
 Set-Content -LiteralPath (Join-Path $outside 'keep.txt') -Value 'keep'
-New-Item -ItemType Junction -Path (Join-Path $f.UE 'linked') -Target $outside | Out-Null
+New-Item -ItemType $(if([IO.Path]::DirectorySeparatorChar -eq '\'){'Junction'}else{'SymbolicLink'}) -Path (Join-Path $f.UE 'linked') -Target $outside | Out-Null
 Expect-Refusal {Invoke-AC8Cleanup $f.Game $f.Backup $f.State} 'Filesystem link'
 if(!(Test-Path -LiteralPath (Join-Path $outside 'keep.txt'))){throw 'Junction target changed'}
 Pass 'junction refused without traversing or changing target'
@@ -120,7 +120,10 @@ Copy-Item -LiteralPath (Join-Path $repo 'package-template') -Destination $packag
 foreach($n in 'tools','models'){Copy-Item -LiteralPath (Join-Path $repo $n) -Destination $package -Recurse}
 $payload=Join-Path $package 'payload'
 Set-Content -LiteralPath (Join-Path $payload 'Game/Binaries/Win64/dwmapi.dll') -Value 'fixture loader'
-Set-Content -LiteralPath (Join-Path $package 'package-info.json') -Value '{}'
+$native=Join-Path $payload 'Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ac8_mouse_aim_010.dll'
+Set-Content -LiteralPath $native -Value 'fixture MouseAim DLL'
+@{release_channel='unofficial-portable';native_sha256=(Get-AC8FileHash -LiteralPath $native).Hash} |
+ ConvertTo-Json | Set-Content -LiteralPath (Join-Path $package 'package-info.json')
 Set-Content -LiteralPath (Join-Path $package 'game-path.txt') -Value $f.Game -Encoding UTF8
 $manifest=@(Get-ChildItem -LiteralPath $payload -File -Recurse | ForEach-Object {[pscustomobject]@{Path=$_.FullName.Substring($payload.Length+1);SHA256=(Get-FileHash -LiteralPath $_.FullName).Hash}})
 ConvertTo-Json -InputObject $manifest -Depth 5 | Set-Content -LiteralPath (Join-Path $package 'payload-manifest.json') -Encoding UTF8
@@ -149,4 +152,24 @@ try {
 Assert-Clean $f
 if(Test-Path -LiteralPath (Join-Path $package 'active-session.json')){throw 'Interrupted deployment kept active state'}
 Pass 'actual launcher interruption after DLL copy cleans recorded intent without starting game'
+$f=New-Fixture 'disable-owned-session'
+$package=Join-Path (Split-Path $f.Game -Parent) 'package'
+New-Item -ItemType Directory -Path $package | Out-Null
+foreach($n in 'PowerShell-Compat.ps1','Launch-Offline.ps1','Cleanup-Core.ps1','Install-Common.ps1','Mod-Mode.ps1'){
+ Copy-Item -LiteralPath (Join-Path $repo ('package-template/'+$n)) -Destination $package
+}
+Set-Content -LiteralPath (Join-Path $package 'game-path.txt') -Value $f.Game -Encoding UTF8
+$f.State.Results=Join-Path $package 'sessions/disabled-fixture'
+$f.State | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $package 'active-session.json') -Encoding UTF8
+$before=$env:LOCALAPPDATA
+try {
+ $env:LOCALAPPDATA=Join-Path $root 'nonexistent-saves'
+ & (Join-Path $package 'Mod-Mode.ps1') -Action Disable
+ if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $package 'mod-disabled.flag'))){throw 'Disable did not complete after cleanup'}
+ & (Join-Path $package 'Mod-Mode.ps1') -Action CheckOriginal
+ if($LASTEXITCODE -ne 0){throw 'Original launch refused after verified cleanup'}
+} finally {$env:LOCALAPPDATA=$before}
+Assert-Clean $f
+if(Test-Path -LiteralPath (Join-Path $package 'active-session.json')){throw 'Disabled package kept active state'}
+Pass 'disable cleans verified ownership before permitting the original launch'
 Write-Host "PASS $passed cleanup regressions. Fixtures: $root"

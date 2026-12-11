@@ -28,10 +28,13 @@ if(@(Get-ChildItem -LiteralPath $w64 -Filter '.ac8-write-test-*').Count){throw '
 Expect-Code {Assert-AC8WriteAccess (Join-Path $root 'missing-parent')} 'WRITE_ACCESS'
 Pass 'write probe cleaned up; unwritable path diagnosed'
 $package=Join-Path $root '整合包';Copy-Item -LiteralPath $template -Destination $package -Recurse
+foreach($name in @('tools','models')){Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $package -Recurse}
+. (Join-Path $PSScriptRoot 'Set-PortableFixtureMetadata.ps1')
+$null=Set-AC8PortableFixtureMetadata $package
 $fakeSteam=Join-Path $root 'steam.exe';Set-Content -LiteralPath $fakeSteam -Value 'fixture'
 & {
  $global:AC8UXAnswers=New-Object 'System.Collections.Generic.Queue[string]'
- foreach($answer in @((Join-Path $root 'missing'),$w64,'bad','3')){$global:AC8UXAnswers.Enqueue($answer)}
+ foreach($answer in @((Join-Path $root 'missing'),$w64)){$global:AC8UXAnswers.Enqueue($answer)}
  function Read-Host {param($Prompt) if(!$global:AC8UXAnswers.Count){throw 'Unexpected prompt'};return $global:AC8UXAnswers.Dequeue()}
  function Get-Process {param($Name,$ErrorAction) if($Name -eq 'steam'){return [pscustomobject]@{Path=$fakeSteam}}}
  function Get-ItemProperty {throw 'No registry access in fixture'}
@@ -44,13 +47,15 @@ $fakeSteam=Join-Path $root 'steam.exe';Set-Content -LiteralPath $fakeSteam -Valu
 }
 if((Get-Content -LiteralPath (Join-Path $package 'game-path.txt') -Raw -Encoding UTF8).Trim() -ne $game){throw 'Setup persisted wrong root'}
 if((Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw) -notmatch 'missile_mode=none'){throw 'Feature retry failed'}
-Pass 'actual Setup retries wrong path and menu choice, then saves normalized configuration'
+Pass 'actual Setup retries wrong path and saves normalized mouse-only configuration'
 & {
  function Get-AC8FileHash {param($LiteralPath) return [pscustomobject]@{Hash=$global:AC8UXHash}}
  $global:AC8UXHash='51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F'
  if((Get-AC8GameBuild $exe) -ne '25201480'){throw 'Build 25201480 not recognized'}
  $global:AC8UXHash='3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2'
  if((Get-AC8GameBuild $exe) -ne '26002268'){throw 'Build 26002268 not recognized'}
+ $global:AC8UXHash='388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F'
+ if((Get-AC8GameBuild $exe) -ne '26581806'){throw 'Build 26581806 not recognized'}
  $global:AC8UXHash='0'*64
  if($null -ne (Get-AC8GameBuild $exe)){throw 'Unknown game build accepted'}
  if($null -ne (Get-AC8GameBuild (Join-Path $w64 'missing.exe'))){throw 'Missing EXE accepted'}
@@ -64,7 +69,7 @@ Pass 'actual Setup retries wrong path and menu choice, then saves normalized con
  }
  Expect-Code {& (Join-Path $package 'Setup.ps1')} 'GAME_BUILD'
 }
-Pass 'game builds 25201480 and 26002268 recognized; Setup refuses any other AceCombat8.exe'
+Pass 'game builds 25201480, 26002268 and 26581806 recognized; Setup refuses any other AceCombat8.exe'
 $ue=Join-Path $w64 'ue4ss';New-Item -ItemType Directory -Path $ue | Out-Null
 Set-Content -LiteralPath (Join-Path $ue 'AC8SourceInit-owner.txt') -Value ([guid]::NewGuid().ToString())
 & {function Read-Host {param($Prompt) return ''};Expect-Code {Repair-AC8ResidualsInteractive $package $game} 'LOADER_CONFLICT'}
@@ -80,8 +85,16 @@ if($output -notmatch 'flight_recording=0'){throw 'Session without flight records
 Pass 'session without flight records skips the optional analysis'
 $shadowFixture=Join-Path $root 'runtime-copy/Mods/AC8MouseAim/Logs';New-Item -ItemType Directory -Path $shadowFixture -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $shadowFixture 'Shadow-00001.csv') -Value 'kind,t_us' -Encoding ASCII
-$fakePython=Join-Path $root 'python-fake.cmd'
-@('@echo off','echo ModuleNotFoundError: No module named numpy 1>&2','exit /b 1') | Set-Content -LiteralPath $fakePython -Encoding ASCII
+if([IO.Path]::DirectorySeparatorChar -eq '\'){
+ $hostExe=Join-Path $PSHOME 'powershell.exe'
+ $fakePython=Join-Path $root 'python-fake.cmd'
+ @('@echo off','echo ModuleNotFoundError: No module named numpy 1>&2','exit /b 1') | Set-Content -LiteralPath $fakePython -Encoding ASCII
+}else{
+ $hostExe=Join-Path $PSHOME 'pwsh'
+ $fakePython=Join-Path $root 'python-fake.sh'
+ @('#!/bin/sh','echo ModuleNotFoundError: No module named numpy 1>&2','exit 1') | Set-Content -LiteralPath $fakePython -Encoding ASCII
+ & chmod +x $fakePython
+}
 $output=& {
  function Get-Command {param($Name,$ErrorAction) return [pscustomobject]@{Source=$fakePython}}
  Invoke-AC8OptionalAnalysis $package $root
@@ -92,13 +105,13 @@ $output=& {function Get-Command {param($Name,$ErrorAction) return $null};Invoke-
 if($output -notmatch 'Python'){throw 'Missing Python guidance absent'}
 Pass 'no Python remains optional'
 # Actual Windows PowerShell process: wrapper must return nonzero without raw stack output.
-$output=@(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $package 'Run-Console.ps1') -Action Analyze 2>&1) -join "`n"
+$output=@(& $hostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $package 'Run-Console.ps1') -Action Analyze 2>&1) -join "`n"
 if($LASTEXITCODE -ne 1 -or $output -match 'CategoryInfo|FullyQualifiedErrorId|CommandNotFoundException'){throw 'Console wrapper failed to format/carry failure'}
 if($output -notmatch '还没有可以分析'){throw 'Console lost Chinese text'}
 Pass 'real console wrapper renders Chinese guidance, no stack, exit 1'
 # Malformed settings exercise the same wrapper without an interactive prompt.
 Set-Content -LiteralPath (Join-Path $package 'game-path.txt') -Value (Join-Path $root 'missing') -Encoding UTF8
-$output=@(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $package 'Run-Console.ps1') -Action Session 2>&1) -join "`n"
+$output=@(& $hostExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $package 'Run-Console.ps1') -Action Session 2>&1) -join "`n"
 if($LASTEXITCODE -ne 1 -or $output -match 'CategoryInfo|FullyQualifiedErrorId'){throw 'Session failure not propagated'}
 Pass 'session failure preserves nonzero status through console entrypoint'
 Write-Host "PASS $count installer UX scenarios. No real game or Steam settings changed."

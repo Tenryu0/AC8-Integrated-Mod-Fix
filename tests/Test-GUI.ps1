@@ -10,10 +10,9 @@ function Get-AC8FileHash {param($LiteralPath)
 $root=Join-Path $repo ('native/test-runtime/gui-'+[guid]::NewGuid().ToString('N'))
 $package=Join-Path $root 'package';Copy-Item -LiteralPath $template -Destination $package -Recurse
 foreach($name in 'tools','models'){Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $package -Recurse}
-Set-Content -LiteralPath (Join-Path $package 'package-info.json') -Value '{}'
+. (Join-Path $PSScriptRoot 'Set-PortableFixtureMetadata.ps1')
+$manifest=@(Set-AC8PortableFixtureMetadata $package)
 $payload=Join-Path $package 'payload'
-$manifest=@(Get-ChildItem -LiteralPath $payload -File -Recurse | ForEach-Object {[pscustomobject]@{Path=$_.FullName.Substring($payload.Length+1);SHA256=(Get-FileHash -LiteralPath $_.FullName).Hash}})
-ConvertTo-Json -InputObject $manifest -Depth 5 | Set-Content -LiteralPath (Join-Path $package 'payload-manifest.json') -Encoding UTF8
 $game=Join-Path $root '游戏 文件夹';$w64=Join-Path $game 'Game/Binaries/Win64'
 New-Item -ItemType Directory -Path $w64 -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $w64 'AceCombat8.exe') -Value 'fixture only'
@@ -47,46 +46,26 @@ Pass 'environment check accepts build 26002268 and refuses an unknown game build
  $fixtureDiscovery=[pscustomobject]@{GamePath=$game;SteamPath=$steam;GameCandidates=@($game);SteamCandidates=@($steam);Warnings=@()}
  function Find-AC8Installations {param($GamePath,$SteamPath) return $fixtureDiscovery}
  $beforeSettings=Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw
- $result=Invoke-AC8GuiAction Discover $package '' '' 'full'
+ $result=Invoke-AC8GuiAction Discover $package '' '' 'none'
  if(!$result.Success -or $result.Title -ne '环境检查完成' -or $result.GameRoot -ne $fixtureDiscovery.GamePath -or $result.SteamPath -ne $fixtureDiscovery.SteamPath){throw 'Automatic discovery did not run environment checks'}
  if((Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw) -ne $beforeSettings){throw 'Automatic check saved settings'}
 }
 Pass 'automatic discovery feeds the existing read-only environment check'
 
-foreach($mode in 'guidance','full','none'){
- $result=Invoke-AC8GuiAction Save $package $game $steam $mode
- $selection=Read-FeatureSettings (Join-Path $package 'features.ini')
- if(!$result.Success -or !$result.Option -or $selection.MissileMode -ne $mode){throw "GUI did not persist $mode"}
- if((Get-AC8GuiSavedPath $package 'game-path.txt') -ne $game){throw 'GUI game path not persisted'}
- if((Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw).Trim() -ne "missile_mode=$mode"){throw 'GUI did not write canonical mode'}
- $stage=Join-Path $root ('staged/'+$mode);New-Item -ItemType Directory -Path $stage -Force | Out-Null
- Install-SelectedUE4SS (Join-Path $payload 'Game/Binaries/Win64/ue4ss') $stage $selection
- $module=Join-Path $stage 'Mods/AC8SourceInit'
- if((Test-Path -LiteralPath $module) -ne ($mode -ne 'none')){throw 'Saved GUI mode staged wrong modules'}
- if($mode -ne 'none'){
-  if((Get-Content -LiteralPath (Join-Path $module 'Scripts/installation_mode.lua') -Raw).Trim() -ne "return '$mode'"){throw 'GUI selection lost in Lua staging'}
+Expect-Code {Invoke-AC8GuiAction Start $package $game $steam 'none'} 'UNSAVED'
+foreach($legacy in @('full','guidance','none')){
+ Set-Content -LiteralPath (Join-Path $package 'features.ini') -Value "missile_mode=$legacy" -Encoding ASCII
+ $result=Invoke-AC8GuiAction Save $package $game $steam 'none'
+ if(!$result.Success -or !$result.Option -or (Read-FeatureSettings (Join-Path $package 'features.ini')).MissileMode -ne 'none'){
+  throw 'GUI did not save mouse-only setup'
  }
- Pass "GUI $mode save, readback and actual module staging"
+ if((Get-AC8GuiSavedPath $package 'game-path.txt') -ne $game){throw 'GUI game path not persisted'}
 }
-Expect-Code {Invoke-AC8GuiAction Start $package $game $steam 'full'} 'UNSAVED'
-$null=Invoke-AC8GuiAction Save $package $game $steam 'guidance'
-Expect-Code {Invoke-AC8GuiAction Start $package $game $steam 'full'} 'UNSAVED'
-$null=Invoke-AC8GuiAction Save $package $game $steam 'full'
-Expect-Code {Invoke-AC8GuiAction Start $package $game $steam 'guidance'} 'UNSAVED'
-Pass 'guidance/full are distinct even though both enable the missile module'
-foreach($legacy in 0,1){
- Set-Content -LiteralPath (Join-Path $package 'features.ini') -Value "missile_enhancement=$legacy" -Encoding ASCII
- $mode=(Read-FeatureSettings (Join-Path $package 'features.ini')).MissileMode
- $expected=if($legacy){'full'}else{'none'}
- if($mode -ne $expected){throw 'Legacy selection changed'}
- $null=Invoke-AC8GuiAction Save $package $game $steam $mode
- if((Read-FeatureSettings (Join-Path $package 'features.ini')).MissileMode -ne $expected){throw 'GUI migration lost legacy selection'}
-}
-Pass 'legacy full/flight-only choices persist through GUI migration'
+Pass 'GUI save normalizes old installation choices to mouse-only'
 $beforeConfig=Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw
-$caught=$false;try{Save-AC8GuiSettings $package $game $steam 'invalid'}catch{$caught=$true}
-if(!$caught -or (Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw) -ne $beforeConfig){throw 'Invalid mode mutated configuration'}
-Pass 'invalid mode rejected before configuration mutation'
+$caught=$false;try{Invoke-AC8GuiAction Save $package $game $steam 'full'}catch{$caught=$true}
+if(!$caught -or (Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw) -ne $beforeConfig){throw 'Legacy missile mode mutated configuration'}
+Pass 'legacy missile mode refused before configuration mutation'
 & {function Get-Process {param($Name,$ErrorAction) return [pscustomobject]@{Id=123}};Expect-Code {Invoke-AC8GuiAction Save $package $game $steam 'none'} 'GAME_RUNNING'}
 Pass 'running game blocks configuration mutation'
 # Force partial settings replacement to fail; even originally-empty files must be restored byte-for-byte.
@@ -98,7 +77,7 @@ $original=@{};foreach($name in $names){$original[$name]=[Convert]::ToBase64Strin
   if([IO.Path]::GetFileName($Destination) -eq 'features.ini'){throw 'TEST_CONFIG_REPLACE_FAILURE'}
   Microsoft.PowerShell.Management\Move-Item -LiteralPath $LiteralPath -Destination $Destination -Force:$Force
  }
- $caught=$false;try{Save-AC8GuiSettings $package 'other-game' 'other-steam' 'full'}catch{if($_.Exception.Message -ne 'TEST_CONFIG_REPLACE_FAILURE'){throw};$caught=$true}
+ $caught=$false;try{Save-AC8SetupSettings $package 'other-game' 'other-steam'}catch{if($_.Exception.Message -ne 'TEST_CONFIG_REPLACE_FAILURE'){throw};$caught=$true}
  if(!$caught){throw 'Expected configuration write failure'}
 }
 foreach($name in $names){if([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $package $name))) -ne $original[$name]){throw "Rollback changed $name"}}
@@ -126,17 +105,19 @@ $null=Invoke-AC8GuiAction Save $package $game $steam 'none'
 $result=Invoke-AC8GuiAction Start $package $game $steam 'none'
 if(!$result.Success -or $result.Title -ne '已发送启动请求'){throw 'Start handoff result missing'}
 Pass 'start action delegates to Steam bridge after matching saved settings'
-& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $package 'Launcher-GUI.ps1') -SmokeTest
-if($LASTEXITCODE){throw 'Real GUI dispatcher smoke failed'}
-Pass 'real WPF button, disabled busy state and asynchronous error presentation'
+if([IO.Path]::DirectorySeparatorChar -eq '\'){
+ & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $package 'Launcher-GUI.ps1') -SmokeTest
+ if($LASTEXITCODE){throw 'Real GUI dispatcher smoke failed'}
+ Pass 'real WPF button, disabled busy state and asynchronous error presentation'
 
-# A hidden GUI startup failure must leave a diagnostic and nonzero exit status.
-Rename-Item -LiteralPath (Join-Path $package 'Gui-Core.ps1') -NewName 'Gui-Core.original'
-$oldPreference=$ErrorActionPreference;$ErrorActionPreference='Continue'
-try{$startupOutput=@(& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $package 'Launcher-GUI.ps1') -NoDialog 2>&1);$startupCode=$LASTEXITCODE}finally{$ErrorActionPreference=$oldPreference}
-Rename-Item -LiteralPath (Join-Path $package 'Gui-Core.original') -NewName 'Gui-Core.ps1'
-if($startupCode -eq 0 -or !@(Get-ChildItem -LiteralPath (Join-Path $package 'diagnostics') -Filter 'gui-startup-*.txt').Count){throw 'Hidden startup failure had no diagnostic'}
-Pass 'hidden GUI bootstrap errors are recorded and return failure'
+ # A hidden GUI startup failure must leave a diagnostic and nonzero exit status.
+ Rename-Item -LiteralPath (Join-Path $package 'Gui-Core.ps1') -NewName 'Gui-Core.original'
+ $oldPreference=$ErrorActionPreference;$ErrorActionPreference='Continue'
+ try{$startupOutput=@(& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $package 'Launcher-GUI.ps1') -NoDialog 2>&1);$startupCode=$LASTEXITCODE}finally{$ErrorActionPreference=$oldPreference}
+ Rename-Item -LiteralPath (Join-Path $package 'Gui-Core.original') -NewName 'Gui-Core.ps1'
+ if($startupCode -eq 0 -or !@(Get-ChildItem -LiteralPath (Join-Path $package 'diagnostics') -Filter 'gui-startup-*.txt').Count){throw 'Hidden startup failure had no diagnostic'}
+ Pass 'hidden GUI bootstrap errors are recorded and return failure'
+}
 
 $global:LASTEXITCODE=0
 

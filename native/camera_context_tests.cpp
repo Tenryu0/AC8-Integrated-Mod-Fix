@@ -37,10 +37,26 @@ int main(){
  alignas(8) std::array<unsigned char,0x1600> manager{};
  manager.fill(0x5a);
  auto base=reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
- // Both Steam builds have a camera row and an unknown image has none; before an install the vtable is 25201480's.
+ // Known Steam builds have camera rows and unknown images have none; an install selects the vtable.
  assert(camera_build_for(0x6AA0E27D,0x2195A000)&&camera_build_for(0x6AA0E27D,0x2195A000)->vtable==0xC9D3160);
  assert(camera_build_for(0x6AD2D0A7,0x215A2000)&&camera_build_for(0x6AD2D0A7,0x215A2000)->update==0x70B4960);
+ const auto* season_two=camera_build_for(0x6AF3D2BA,0x215F4000);
+ assert(season_two&&season_two->vtable==0xC9E94E0&&season_two->update==0x70BB590);
+ assert(season_two->cache==0x48F1170&&season_two->actor==0x3FCD550&&season_two->check_live_layout);
+ assert(!camera_build_for(0x6AF3D2BA,0x215A2000));
  assert(!camera_build_for(0x6AD2D0A7,0x2195A000)&&!camera_build_for(0,0)&&camera_vtable_rva==0xC9D3160);
+ std::array<unsigned char,0x100> image{};
+ const CameraBuild layout{season_two->stamp,season_two->image,0,0x10,0x30,0x50,true};
+ const unsigned char update_bytes[]={0x48,0x8B,0xC4,0x48,0x89,0x58,0x18,0x57,0x48,0x81,0xEC,0x40,0x01,0,0};
+ const unsigned char cache_bytes[]={0x48,0x8D,0x81,0xA0,0x14,0,0,0xC3};
+ const unsigned char actor_bytes[]={0x48,0x8B,0x81,0xA0,0x01,0,0};
+ assert(strcmp(camera_registration_error(image.data(),layout),"update signature mismatch")==0);
+ memcpy(image.data()+layout.update,update_bytes,sizeof(update_bytes));
+ assert(strcmp(camera_registration_error(image.data(),layout),"cache signature mismatch")==0);
+ memcpy(image.data()+layout.cache,cache_bytes,sizeof(cache_bytes));
+ assert(strcmp(camera_registration_error(image.data(),layout),"actor fingerprint mismatch")==0);
+ memcpy(image.data()+layout.actor+0x19,actor_bytes,sizeof(actor_bytes));
+ assert(!camera_registration_error(image.data(),layout));
  *reinterpret_cast<uintptr_t*>(manager.data())=base+0xC9D3160;
  *reinterpret_cast<uintptr_t*>(pawn.data()+0x1A0)=reinterpret_cast<uintptr_t>(root.data());
  double position[3]={100000000,200000000,300000000};memcpy(root.data()+0x220,position,sizeof(position));
@@ -49,6 +65,13 @@ int main(){
  auto originalBytes=manager;
  CameraCommand command;command.pawn=reinterpret_cast<uintptr_t>(pawn.data());command.p=0;command.y=0;command.r=0;
  CameraSample sample;
+ native_camera_check_live_layout=true;
+ view_offset_x=-3000;view_offset_y=0;view_offset_z=600;
+ assert(apply_native_camera(manager.data(),command,0,sample));
+ view_offset_z=100000;
+ assert(!apply_native_camera(manager.data(),command,0,sample)&&native_camera_reject==CAM_LIVE_LAYOUT);
+ assert(manager==originalBytes);
+ native_camera_check_live_layout=false;
  assert(apply_native_camera(manager.data(),command,0,sample));
  assert(sample.pov[0]==originalPOV[0]&&sample.pov[1]==originalPOV[1]&&sample.pov[2]==originalPOV[2]);
  assert(sample.pov[3]==0&&sample.pov[4]==0);
@@ -89,12 +112,15 @@ int main(){
  original_camera_update=+[](void*,float){};
  receive_camera(reinterpret_cast<uintptr_t>(manager.data()),command.pawn,0,0,0);
  HudFrame frame;frame.pawn=command.pawn;frame.tick=GetTickCount64();frame.fov=fov;stage_hud_frame(frame);
+ stage_hud_frame(frame,true);
+ HudFrame stock_hud;assert(read_hud_frame(stock_hud)&&stock_hud.pawn==frame.pawn&&stock_hud.pose_qpc);
  update_native_camera(manager.data(),.016f);
  HudFrame displayed;assert(read_hud_frame(displayed));
  assert(memcmp(manager.data()+0x14A0,originalBytes.data()+0x14A0,24)==0);
  assert(displayed.cp==0&&displayed.cy==0&&displayed.ox==-3000&&displayed.oz==600&&displayed.fov==fov);
  originalBytes=manager;
  camera_view_mode=1;context_suspended=true;update_native_camera(manager.data(),.016f);assert(manager==originalBytes);
+ assert(effective_fov_manager.load()==0);
  context_suspended=false;game_paused=true;update_native_camera(manager.data(),.016f);assert(manager==originalBytes);game_paused=false;
  // Follow stock zoom timing: a press with unchanged native FOV must never jump.
  NativeZoomEnvelope envelope;assert(envelope.step(80,1.75,false)==80);
@@ -138,6 +164,9 @@ int main(){
  camera_view_mode=0;receive_pose(pose);camera_view_mode=1;receive_pose(pose);
  assert(std::abs(target_pitch.load()-10)<.001&&std::abs(target_yaw.load()-30)<.001);
  bridge_thread=GetCurrentThreadId();running=true;camera_view_mode=1;
+ native_camera_registered=false;camera_toggle_requested=true;
+ ac8_mouseaim_begin(nullptr);assert(camera_view_mode==1&&!camera_toggle_requested);
+ native_camera_registered=true;
  camera_toggle_requested=true;ac8_mouseaim_begin(nullptr);assert(camera_view_mode==0&&!camera_toggle_requested);
  ac8_mouseaim_begin(nullptr);assert(camera_view_mode==0);
  camera_toggle_requested=true;ac8_mouseaim_begin(nullptr);assert(camera_view_mode==1&&camera_notice_until>GetTickCount64());

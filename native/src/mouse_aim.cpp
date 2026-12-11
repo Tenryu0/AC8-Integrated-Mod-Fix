@@ -101,10 +101,20 @@ std::atomic<uint64_t> input_goal_sequence{0},rate_input_poll{0},rate_input_move{
 flight::V control_last_goal{1,0,0};bool control_goal_seen=false;uint64_t control_last_sequence=0;
 void target_input_tick();
 std::atomic<uint64_t> rate_bridge{0},rate_stage_try{0},rate_stage_ok{0},rate_camera{0},rate_camera_ok{0},rate_publish_try{0},rate_publish_ok{0};
-void stage_hud_frame(const HudFrame& frame){
+void stage_hud_frame(const HudFrame& frame,bool use_stock_camera=false){
     rate_stage_try.fetch_add(1,std::memory_order_relaxed);
     std::unique_lock<std::mutex> lock(hud_frame_mutex,std::try_to_lock);
-    if(lock.owns_lock()){pending_hud_frame=frame;pending_hud_frame.pose_qpc=frame.pose_qpc?frame.pose_qpc:hud_qpc();pending_hud_frame.epoch=hud_epoch.load();pending_hud_frame.sequence=++hud_source_sequence;rate_stage_ok.fetch_add(1,std::memory_order_relaxed);}
+    if(!lock.owns_lock()) return;
+    pending_hud_frame=frame;
+    pending_hud_frame.pose_qpc=frame.pose_qpc?frame.pose_qpc:hud_qpc();
+    pending_hud_frame.epoch=hud_epoch.load();
+    pending_hud_frame.sequence=++hud_source_sequence;
+    rate_stage_ok.fetch_add(1,std::memory_order_relaxed);
+    if(use_stock_camera) {
+        rate_publish_try.fetch_add(1,std::memory_order_relaxed);
+        hud_frame=pending_hud_frame;
+        rate_publish_ok.fetch_add(1,std::memory_order_relaxed);
+    }
 }
 bool read_pending_hud_frame(HudFrame& frame){
     std::unique_lock<std::mutex> lock(hud_frame_mutex,std::try_to_lock);
@@ -666,6 +676,24 @@ void update_commands() {
           command_pitch.load(),command_yaw.load(),command_roll.load(),roll_blend,roll_level_blend.leveling);
     }
 }
+template<class T> bool read_native_value(const void* address,T& value) {
+    SIZE_T read=0;
+    return ReadProcessMemory(GetCurrentProcess(),address,&value,sizeof(value),&read) && read==sizeof(value);
+}
+
+template<size_t N> bool native_signature_matches(const unsigned char* address,const unsigned char (&signature)[N]) {
+    unsigned char actual[N];
+    return read_native_value(address,actual) && memcmp(actual,signature,N)==0;
+}
+
+bool read_x64_game_header(const unsigned char* base,IMAGE_NT_HEADERS64& nt) {
+    IMAGE_DOS_HEADER dos{};
+    return base && read_native_value(base,dos) && dos.e_magic==IMAGE_DOS_SIGNATURE &&
+        dos.e_lfanew>=static_cast<LONG>(sizeof(IMAGE_DOS_HEADER)) && dos.e_lfanew<0x100000 &&
+        read_native_value(base+dos.e_lfanew,nt) && nt.Signature==IMAGE_NT_SIGNATURE &&
+        nt.FileHeader.Machine==IMAGE_FILE_MACHINE_AMD64 && nt.OptionalHeader.Magic==IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+}
+
 #include "native_camera.h"
 
 void release_controls() {
@@ -677,6 +705,7 @@ void release_controls() {
     mouse_delta.clear();
     previous_pose_tick=0; free_look.reset();
     receive_camera(0,0,0,0,0);
+    reset_native_camera_output();
 }
 
 // Called synchronously on the game thread. Fixed numeric arguments replace
@@ -725,7 +754,8 @@ void receive_pose(const double (&v)[13]) {
     active.store(true);
     update_commands();
     stage_hud_frame({address,GetTickCount64(),pitch,yaw,roll,view_pitch,view_yaw,view_roll,
-        target_pitch.load(),target_yaw.load(),fov,ox,oy,oz,0,pose_received});
+        target_pitch.load(),target_yaw.load(),fov,ox,oy,oz,0,pose_received},
+        !native_camera_registered || native_camera_fault.load());
 }
 
 #include "smooth_overlay.h"
@@ -962,7 +992,8 @@ extern "C" __declspec(dllexport) int ac8_mouseaim_start(lua_State* state) {
     log_line("CAMERA_SETTINGS mode=%d distance_m=%.1f height_m=%.1f F3=toggle; mission/cinematic recenter enabled",camera_view_mode.load(),camera_distance_cm.load()/100,camera_height_cm.load()/100);
     log_line("PROFILE 2.5.3 WAR=13.8 WAR-DEFAULT HUD=GUNCROSS-TOGGLE+HMD-FREELOOK KEY-TAKEOVER-SEED FLIGHT-REC-OPT LEVEL-REARM PEACE-BANK-GOAL WAR=FE-EXACT-WT PATH-LOCK QUINTIC-LEVEL IDLE-GATE-LEVEL ROLL-PREDICT-NEAR AIM-WINDOW CAMERA-FAULT-RETRY HIL-TUNED WT-LEVEL WT-OVERRIDE WAR-DEGRADED=V11.1 PEACE-WAR-CYCLE CONTROL default_mode=%d sensitivity=%.4f hud_target_hz=%d reference_fov=%.1f braking=%.2f",control_mode.load(),config.sensitivity,hud_target_hz.load(),config.mouse_reference_fov,config.arrival_braking);
     if (!prepare_hook()) return 0;
-    install_native_camera();
+    native_camera_registered=install_native_camera();
+    if(!native_camera_registered) log_line("native camera unavailable: stock view and reflected HUD retained; mouse input remains active");
     helmet::install();
     if (prepare_raw_input_capture()) {
         log_line("mouse capture attached to AC8 raw input");
@@ -1096,9 +1127,13 @@ extern "C" __declspec(dllexport) int ac8_mouseaim_begin(void*) {
     }
 
     if(camera_toggle_requested.exchange(false)){
-        ++hud_epoch;
-        camera_view_mode=1-camera_view_mode.load();camera_notice_until=GetTickCount64()+2500;
-        log_line("CAMERA_MODE selected=%d name=%s distance_m=%.1f height_m=%.1f",camera_view_mode.load(),camera_view_mode.load()?"FAR":"GAME",camera_distance_cm.load()/100,camera_height_cm.load()/100);
+        if(!native_camera_registered) {
+            log_line("native camera unavailable: F3 request ignored; stock view retained");
+        } else {
+            ++hud_epoch;
+            camera_view_mode=1-camera_view_mode.load();camera_notice_until=GetTickCount64()+2500;
+            log_line("CAMERA_MODE selected=%d name=%s distance_m=%.1f height_m=%.1f",camera_view_mode.load(),camera_view_mode.load()?"FAR":"GAME",camera_distance_cm.load()/100,camera_height_cm.load()/100);
+        }
     }
     if(reload_requested.exchange(false)) {
         load_config(); recenter_requested.store(true); log_line("configuration reloaded; camera_mode=%d distance_m=%.1f height_m=%.1f",camera_view_mode.load(),camera_distance_cm.load()/100,camera_height_cm.load()/100);
@@ -1180,7 +1215,11 @@ extern "C" __declspec(dllexport) int ac8_mouseaim_helmet_submit(lua_State* state
     if(!running.load()||!on_bridge_thread())return 0;
     LuaView lua(state);double v[4]{};helmet::snapshot={};
     if(!read_numbers(lua,v))return 0;
-    if(v[0]==-1){helmet_enabled=false;helmet_notice=2;helmet_notice_until=GetTickCount64()+2500;return 0;}
+    if(v[0]==-1){
+        helmet_enabled=false;helmet_notice=2;helmet_notice_until=GetTickCount64()+2500;
+        log_line("HMD unavailable: reflected selection sample rejected; stock selection retained (see UE4SS.log)");
+        return 0;
+    }
     if(v[0]==0)return 0;
     if(!helmet_enabled.load()||!helmet::supported||static_cast<uintptr_t>(v[0])!=aircraft.load())return 0;
     for(double n:v)if(n!=0&&!live_pointer_number(n))return 0;
@@ -1197,6 +1236,7 @@ extern "C" __declspec(dllexport) int ac8_mouseaim_camera(lua_State* state) {
         release_controls(); return 0;
     }
     const bool accepted=receive_camera(static_cast<uintptr_t>(v[0]),v[0]?static_cast<uintptr_t>(v[1]):0,v[2],v[3],v[4]);
+    if(v[0]==0)reset_native_camera_output();
     if(script_start) { perf_script.add(perf_us(perf_clock()-script_start)); script_start=0; }
     lua.set_number(accepted?1:0);
     return 1;

@@ -3,11 +3,16 @@ $repo=Split-Path $PSScriptRoot -Parent
 $root=Join-Path $repo ('native/test-runtime/package-'+[guid]::NewGuid().ToString('N'))
 Copy-Item -LiteralPath (Join-Path $repo 'package-template') -Destination $root -Recurse
 foreach($name in @('tools','models')){Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $root -Recurse}
-Set-Content -LiteralPath (Join-Path $root 'package-info.json') -Value '{}'
+. (Join-Path $PSScriptRoot 'Set-PortableFixtureMetadata.ps1')
+$manifest=@(Set-AC8PortableFixtureMetadata $root)
 $payload=Join-Path $root 'payload'
-$manifest=@(Get-ChildItem -LiteralPath $payload -File -Recurse | ForEach-Object {[pscustomobject]@{Path=$_.FullName.Substring($payload.Length+1);SHA256=(Get-FileHash -LiteralPath $_.FullName).Hash}})
-ConvertTo-Json -InputObject $manifest -Depth 4 | Set-Content (Join-Path $root 'payload-manifest.json')
 & (Join-Path $root 'Check-Package.ps1') -PackageRoot $root
+$metadata=Join-Path $root 'package-info.json'
+$originalInfo=Get-Content -LiteralPath $metadata -Raw
+@{release_channel='unofficial-portable';native_sha256=('0'*64)} | ConvertTo-Json | Set-Content -LiteralPath $metadata
+$caught=$false;try{& (Join-Path $root 'Check-Package.ps1') -PackageRoot $root}catch{if($_ -notmatch 'Native MouseAim DLL'){throw};$caught=$true}
+if(!$caught){throw 'Native digest mismatch was accepted'}
+Set-Content -LiteralPath $metadata -Value $originalInfo
 $gate=Join-Path $root 'validation-status.json';$backup=Join-Path $root 'validation-status.original'
 Rename-Item -LiteralPath $gate -NewName 'validation-status.original'
 $caught=$false;try{& (Join-Path $root 'Check-Package.ps1') -PackageRoot $root}catch{if($_ -notmatch 'validation-status.json'){throw};$caught=$true}

@@ -1,5 +1,5 @@
 from pathlib import Path
-import subprocess,shutil,json,os,hashlib,uuid
+import subprocess,shutil,json,os,uuid
 r=Path(__file__).resolve().parents[1];root=r/'native/test-runtime'/('mode switch '+uuid.uuid4().hex);root.mkdir(parents=True,exist_ok=True)
 pkg=root/'package';pkg.mkdir(exist_ok=True)
 for p in (r/'package-template').glob('*.ps1'):shutil.copy2(p,pkg/p.name)
@@ -27,12 +27,13 @@ cmd="function Get-Process { param($Name,$ErrorAction) if($Name -eq 'AceCombat8')
 p=subprocess.run([str(ps),'-NoProfile','-ExecutionPolicy','Bypass','-Command',cmd],capture_output=True);assert p.returncode!=0 and not (pkg/'mod-disabled.flag').exists()
 print('PASS disabled original-command passthrough, arguments, offline environment removal, residue refusal, no unknown deletion, enable and running-game guard')
 
-managed=root/'managed';managed.mkdir();managed_name='AC8-Missiles-MouseAim-v9.0-test-candidate';child=managed/managed_name;shutil.copytree(pkg,child)
-(managed/'AC8-Managed-Packages.json').write_text(json.dumps({'activePackage':managed_name,'packages':[{'name':managed_name,'launcherSHA256':hashlib.sha256((child/'Launch-Offline.ps1').read_bytes()).hexdigest().upper()}]}))
+# An upstream package parent must never receive this portable package's disable flag.
+managed=root/'managed';managed.mkdir();child=managed/'portable';shutil.copytree(pkg,child)
+(managed/'AC8-Managed-Packages.json').write_text(json.dumps({'activePackage':child.name,'packages':[{'name':child.name}]}))
 p=subprocess.run([str(ps),'-NoProfile','-ExecutionPolicy','Bypass','-File',str(child/'Mod-Mode.ps1'),'-Action','Disable'],capture_output=True)
-assert p.returncode==0 and (managed/'mod-disabled.flag').exists() and not (child/'mod-disabled.flag').exists(),(p.stdout,p.stderr)
+assert p.returncode==0 and (child/'mod-disabled.flag').exists() and not (managed/'mod-disabled.flag').exists(),(p.stdout,p.stderr)
 mark.unlink()
 command='"'+str(child/'Start-AC8-From-Steam.cmd')+'" "'+str(ps)+'" -NoProfile -ExecutionPolicy Bypass -File "'+str(stub)+'" "argument with spaces"'
 p=subprocess.run('cmd.exe /d /s /c "'+command+'"',env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=60)
 assert p.returncode==0 and mark.exists(),(p.stdout,p.stderr)
-print('PASS managed scope resolves common disable marker and original-command bridge')
+print('PASS portable scope ignores an upstream managed parent and retains original-command passthrough')

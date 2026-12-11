@@ -1,3 +1,10 @@
+## 2.5.3-26581806-unofficial-r1
+
+- 支持 Steam Build 26581806 的可执行文件 SHA-256，并为 F2、F3 增加对应的 PE 身份与原生地址记录。保留两组旧版本记录、现有鼠标签名定位及飞控参数。
+- F2 核对入口、调用点及相对目标。F3 核对 Actor 候选指纹、相机函数签名、Vtable 槽位和实时数据，拒绝时保持原生视角及鼠标飞控。F2 和 F3 待实机验证。
+- 提供单一飞控便携组合，保留 Steam 自动发现、手动选目录、设置、卸载和恢复。便携包使用本地校验载荷，与上游更新缓存隔离。
+- 新编 DLL 与便携文件清单由同一构建产生，加入 Windows 构建工作流和中文安装、故障诊断及验收说明。兼容数据来自 andyraptor007 的 Issue #13。
+
 ## 2.5.3
 
 - Steam game build 26002268 (2026-11-02 update, #9, #10; PR #11 by bakasayaka): Get-AC8GameBuild maps each supported AceCombat8.exe hash to its build; Setup, the environment check and Launch-Offline accept 26002268 and 25201480 and still refuse any other build (GAME_BUILD).

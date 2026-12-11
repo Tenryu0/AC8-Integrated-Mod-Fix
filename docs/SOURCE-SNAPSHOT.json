@@ -2,7 +2,7 @@
   "source_version": "2.5.3",
   "snapshot_date": "2026-11-23",
   "native_sha256": "5AF00958DC3BA4C5C1D670C6BE36C2A7FA0BC7F6787A646FE91A31F31ECC361A",
-  "note": "source/MouseAim is the complete public source of the shipped DLL (build.cmd); test.cmd runs 24 native suites, test-gpu.cmd the GPU HUD test; lua/tests holds the offline HUD/HMD script tests. Extracted game data and research tooling are not included.",
+  "note": "Historical upstream v2.5.3 snapshot. The portable package builder replaces this file with the hashes of the staged native source and newly built DLL.",
   "files": [
     {
       "path": "source/MouseAim/agility_tests.cpp",

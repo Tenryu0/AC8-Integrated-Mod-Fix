@@ -80,9 +80,9 @@ function Find-AC8Installations {
     $data=Read-AC8ValveData $manifest
     $app=$data.AppState
     if($app.appid -ne '2288340' -or !$app.installdir -or [IO.Path]::IsPathRooted($app.installdir)){continue}
-    $common=[IO.Path]::GetFullPath((Join-Path $library 'steamapps/common')).TrimEnd('\')
+    $common=[IO.Path]::GetFullPath((Join-Path $library 'steamapps/common')).TrimEnd('\','/')
     $candidate=[IO.Path]::GetFullPath((Join-Path $common $app.installdir))
-    if(!$candidate.StartsWith($common+'\',[StringComparison]::OrdinalIgnoreCase)){continue}
+    if(!$candidate.StartsWith($common+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){continue}
     if((Test-Path -LiteralPath (Join-Path $candidate 'Game/Binaries/Win64/AceCombat8.exe') -PathType Leaf) -and $games -notcontains $candidate){$games+=$candidate}
    }catch{$warnings+='部分游戏清单无法读取，可手动选择游戏位置。'}
   }

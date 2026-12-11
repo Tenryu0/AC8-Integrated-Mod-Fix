@@ -1,60 +1,191 @@
-"""Create a clean portable package. Never reads a game installation or user saves."""
+"""Create a verified portable release without reading a game installation or player data."""
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
 from pathlib import Path
-import argparse,hashlib,json,shutil,zipfile,re,subprocess,sys
 
-REPO=Path(__file__).resolve().parents[1]
-def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
-def build(runtime_root,native_dll,output,launcher_exe=REPO/'native/build/AC8 Integrated.exe'):
- subprocess.run([sys.executable,str(REPO/'scripts/generate-hud-theme.py'),'--check'],check=True)
- version=json.loads((REPO/'version.json').read_text())
- runtime=json.loads((REPO/'runtime-dependencies.json').read_text())
- for entry in runtime['files']:
-  p=runtime_root/entry['path']
-  if not p.is_file()or sha(p)!=entry['sha256']:raise ValueError(f"Pinned runtime mismatch: {entry['path']}")
- if not native_dll.is_file():raise ValueError('Build native/build.cmd first, or supply --native-dll')
- if not launcher_exe.is_file():raise ValueError('Build native/launcher/build.cmd first, or supply --launcher-exe')
- if output.exists()or Path(str(output)+'.zip').exists():raise ValueError('Output already exists; use a fresh directory')
- for script in (REPO/'package-template').rglob('*.ps1'):
-  if script.read_bytes().startswith(b'\xef\xbb\xbf\xef\xbb\xbf'):raise ValueError(f'Duplicate UTF-8 BOM: {script.name}')
- gate=REPO/'package-template/validation-status.json'
- if not gate.is_file()or json.loads(gate.read_text())['deploymentAllowed'] is not True:raise ValueError('Missing or disabled distribution gate')
- shutil.copytree(REPO/'package-template',output)
- for entry in runtime['files']:
-  p=output/'payload'/entry['path'];p.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(runtime_root/entry['path'],p)
- dll=output/'payload/Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ac8_mouse_aim_010.dll';shutil.copy2(native_dll,dll)
- shutil.copy2(launcher_exe,output/'AC8 Integrated.exe')   # native launcher: opens the player tool without a console window
- for name in ('tools','models','licenses','docs'):
-  shutil.copytree(REPO/name,output/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
- for name in ('README.md','LICENSE','THIRD_PARTY_NOTICES.md','CHANGELOG.md'):shutil.copy2(REPO/name,output/name)
- shutil.copytree(REPO/'native',output/'source/MouseAim',ignore=shutil.ignore_patterns('build','test-runtime','__pycache__','*.pyc'))
- payload=output/'payload'
- manifest=[{'Path':str(p.relative_to(payload)),'SHA256':sha(p).upper()}for p in sorted(payload.rglob('*'))if p.is_file()]
- (output/'payload-manifest.json').write_text(json.dumps(manifest,indent=2))
- (output/'package-info.json').write_text(json.dumps(dict(version,native_sha256=sha(dll)),indent=2))
- subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(output/'Check-Package.ps1'),'-PackageRoot',str(output)],check=True)
- files=[p for p in sorted(output.rglob('*'))if p.is_file()]
- pinned_runtime={str((output/'payload'/entry['path']).resolve()):entry['sha256']for entry in runtime['files']}
- for p in files:
-  if p.suffix.lower()in ('.sav','.csv','.log','.vdf','.dmp','.pdb','.obj','.uasset','.uexp','.usmap','.utoc','.ucas','.pak'):raise ValueError(f'Unexpected artifact: {p.name}')
-  raw=p.read_bytes()
-  # The hash-pinned upstream runtime contains its publisher's compiler paths.
-  # Preserve that binary intact; this exception cannot cover newly built files.
-  upstream=pinned_runtime.get(str(p.resolve()))==sha(p)
-  if not upstream and re.search(rb'(?i)[a-z]:[/\\]+users[/\\]+[^/\\\r\n]+',raw):raise ValueError(f'Private user-directory path: {p.name}')
- # UTF-8 regardless of the build machine's code page: the list names Chinese files and the installed app verifies it.
- (output/'FILES.sha256').write_text(''.join(f'{sha(p)}  {p.relative_to(output).as_posix()}\n'for p in files),encoding='utf-8',newline='\n')
- archive=Path(str(output)+'.zip')
- with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,6)as z:
-  for p in sorted(output.rglob('*')):
-   if p.is_file():z.write(p,(Path(output.name)/p.relative_to(output)).as_posix())
- with zipfile.ZipFile(archive)as z:
-  assert z.testzip()is None
-  for line in (output/'FILES.sha256').read_text(encoding='utf-8').splitlines():
-   digest,name=line.split('  ',1);assert hashlib.sha256(z.read(output.name+'/'+name)).hexdigest()==digest
- Path(str(archive)+'.sha256').write_text(f'{sha(archive)}  {archive.name}\n')
- return {'archive':str(archive),'bytes':archive.stat().st_size,'sha256':sha(archive),'payload_files':len(manifest)}
 
-if __name__=='__main__':
- version=json.loads((REPO/'version.json').read_text())['version']
- p=argparse.ArgumentParser();p.add_argument('--runtime-root',type=Path,required=True,help='payload directory from the pinned portable runtime distribution');p.add_argument('--native-dll',type=Path,default=REPO/'native/build/ac8_mouse_aim_010.dll');p.add_argument('--output',type=Path,default=REPO/f'dist/AC8-Integrated-v{version}-share');p.add_argument('--launcher-exe',type=Path,default=REPO/'native/build/AC8 Integrated.exe');a=p.parse_args()
- print(json.dumps(build(a.runtime_root.resolve(),a.native_dll.resolve(),a.output.resolve(),a.launcher_exe.resolve()),indent=2))
+REPO = Path(__file__).resolve().parents[1]
+MODULE_PATH = Path('Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ac8_mouse_aim_010.dll')
+UPSTREAM_MOUSE_DLL_SHA256 = '5af00958dc3ba4c5c1d670c6be36c2a7fa0bc7f6787a646fe91a31f31ecc361a'
+
+
+def sha(path):
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+def portable_ignores(directory, names):
+    relative = Path(directory).relative_to(REPO / 'package-template').as_posix()
+    if relative == '.':
+        return {
+            'Choose-Features.cmd', 'Choose-Features.ps1',
+            'ExtraMods-Settings.ps1', 'ExtraMods-GUI.ps1', 'ExtraMods-GUI.xaml', 'ue4ss-mods',
+        }
+    if relative == 'app':
+        return set(names) - {'AC8.ico'}
+    if relative == 'payload/Game/Binaries/Win64/ue4ss/Mods':
+        return {'AC8SourceInit'}
+    return set()
+
+
+def verify_native_dll(path):
+    if not path.is_file():
+        raise ValueError('Build native/build.cmd first, or supply --native-dll')
+    image = path.read_bytes()
+    if len(image) < 64 or image[:2] != b'MZ':
+        raise ValueError('Native module is missing its DOS header')
+    pe_offset = struct.unpack_from('<I', image, 60)[0]
+    if pe_offset > len(image) - 26 or image[pe_offset:pe_offset + 4] != b'PE\0\0':
+        raise ValueError('Native module is missing its PE header')
+    machine = struct.unpack_from('<H', image, pe_offset + 4)[0]
+    flags, optional_magic = struct.unpack_from('<HH', image, pe_offset + 22)
+    if machine != 0x8664 or optional_magic != 0x20B or not flags & 0x2000:
+        raise ValueError('Native module must be a Windows x64 PE32+ DLL')
+    if hashlib.sha256(image).hexdigest() == UPSTREAM_MOUSE_DLL_SHA256:
+        raise ValueError('The supplied DLL is the incompatible upstream release binary')
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+
+def write_archive(output, pinned_files):
+    files = sorted(path for path in output.rglob('*') if path.is_file())
+    file_digests = {}
+    for path in files:
+        if path.suffix.lower() in ('.sav', '.csv', '.log', '.vdf', '.dmp', '.pdb', '.obj',
+                                  '.uasset', '.uexp', '.usmap', '.utoc', '.ucas', '.pak'):
+            raise ValueError(f'Unexpected artifact: {path.name}')
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        # Pinned vendor binaries may contain their publisher's compiler paths.
+        if pinned_files.get(path) != digest and re.search(rb'(?i)[a-z]:[/\\]+users[/\\]+[^/\\\r\n]+', raw):
+            raise ValueError(f'Private user-directory path: {path.name}')
+        file_digests[path.relative_to(output).as_posix()] = digest
+
+    listing = output / 'FILES.sha256'
+    listing.write_text(''.join(f'{digest}  {name}\n' for name, digest in file_digests.items()),
+                       encoding='utf-8', newline='\n')
+    archive = Path(f'{output}.zip')
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, 6) as zipped:
+        for name in (*file_digests, listing.name):
+            zipped.write(output / name, f'{output.name}/{name}')
+    with zipfile.ZipFile(archive) as zipped:
+        invalid = zipped.testzip()
+        if invalid is not None:
+            raise ValueError(f'Corrupt ZIP entry: {invalid}')
+        for name, digest in file_digests.items():
+            if hashlib.sha256(zipped.read(f'{output.name}/{name}')).hexdigest() != digest:
+                raise ValueError(f'ZIP content differs from FILES.sha256: {name}')
+        if zipped.read(f'{output.name}/{listing.name}') != listing.read_bytes():
+            raise ValueError('ZIP contains an altered FILES.sha256')
+    return archive
+
+
+def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC8 Integrated.exe',
+          powershell='powershell.exe', vc_redist=None):
+    subprocess.run([sys.executable, str(REPO / 'scripts/generate-hud-theme.py'), '--check'], check=True)
+    version = json.loads((REPO / 'version.json').read_text(encoding='utf-8'))
+    runtime = json.loads((REPO / 'runtime-dependencies.json').read_text(encoding='utf-8'))
+    redistributable = runtime['visual_cpp_redistributable']
+    for entry in runtime['files']:
+        source = runtime_root / entry['path']
+        if not source.is_file() or source.stat().st_size != entry['bytes'] or sha(source) != entry['sha256']:
+            raise ValueError(f"Pinned runtime mismatch: {entry['path']}")
+    if vc_redist is not None and (not vc_redist.is_file() or vc_redist.stat().st_size != redistributable['bytes']
+                                  or sha(vc_redist) != redistributable['sha256']):
+        raise ValueError('Pinned Microsoft Visual C++ x64 Redistributable mismatch')
+    verify_native_dll(native_dll)
+    if not launcher_exe.is_file():
+        raise ValueError('Build native/launcher/build.cmd first, or supply --launcher-exe')
+    archive = Path(f'{output}.zip')
+    archive_checksum = Path(f'{archive}.sha256')
+    if any(path.exists() for path in (output, archive, archive_checksum)):
+        raise ValueError('Output already exists; use a fresh directory')
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix='.pack-', dir=output.parent) as build_dir:
+        staged = Path(build_dir) / output.name
+        shutil.copytree(REPO / 'package-template', staged, ignore=portable_ignores)
+        for script in staged.rglob('*.ps1'):
+            if script.read_bytes().startswith(b'\xef\xbb\xbf\xef\xbb\xbf'):
+                raise ValueError(f'Duplicate UTF-8 BOM: {script.name}')
+        gate = staged / 'validation-status.json'
+        if not gate.is_file() or json.loads(gate.read_text(encoding='utf-8'))['deploymentAllowed'] is not True:
+            raise ValueError('Missing or disabled distribution gate')
+
+        payload = staged / 'payload'
+        pinned_files = {}
+        for entry in runtime['files']:
+            target = payload / entry['path']
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(runtime_root / entry['path'], target)
+            pinned_files[target] = entry['sha256']
+        if vc_redist is not None:
+            target = staged / redistributable['path']
+            target.parent.mkdir()
+            shutil.copy2(vc_redist, target)
+            pinned_files[target] = redistributable['sha256']
+        dll = payload / MODULE_PATH
+        shutil.copy2(native_dll, dll)
+        shutil.copy2(launcher_exe, staged / 'AC8 Integrated.exe')
+        for name in ('tools', 'models', 'licenses', 'docs'):
+            shutil.copytree(REPO / name, staged / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        for name in ('README.md', 'README.en.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md'):
+            shutil.copy2(REPO / name, staged / name)
+        native_source = staged / 'source/MouseAim'
+        shutil.copytree(REPO / 'native', native_source,
+                        ignore=shutil.ignore_patterns('build', 'test-runtime', '__pycache__', '*.pyc'))
+
+        native_digest = sha(dll)
+        write_json(staged / 'docs/SOURCE-SNAPSHOT.json', {
+            'source_version': version['version'],
+            'native_sha256': native_digest.upper(),
+            'note': 'Native source and DLL hashes generated from the contents of this portable package.',
+            'files': [
+                {'path': path.relative_to(staged).as_posix(), 'sha256': sha(path)}
+                for path in sorted(native_source.rglob('*')) if path.is_file()
+            ],
+        })
+        manifest = [
+            {'Path': path.relative_to(payload).as_posix(), 'SHA256': sha(path).upper()}
+            for path in sorted(payload.rglob('*')) if path.is_file()
+        ]
+        write_json(staged / 'payload-manifest.json', manifest)
+        write_json(staged / 'package-info.json', dict(
+            version, native_sha256=native_digest,
+            visual_cpp_runtime=dict(redistributable, bundled=vc_redist is not None),
+        ))
+        subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+                        str(staged / 'Check-Package.ps1'), '-PackageRoot', str(staged)], check=True)
+        staged_archive = write_archive(staged, pinned_files)
+        digest = sha(staged_archive)
+        staged.rename(output)
+        staged_archive.rename(archive)
+    archive_checksum.write_text(f'{digest}  {archive.name}\n', encoding='utf-8', newline='\n')
+    return {'archive': str(archive), 'bytes': archive.stat().st_size, 'sha256': digest,
+            'payload_files': len(manifest), 'native_sha256': native_digest,
+            'vc_redist_bundled': vc_redist is not None}
+
+
+if __name__ == '__main__':
+    version = json.loads((REPO / 'version.json').read_text(encoding='utf-8'))['version']
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--runtime-root', type=Path, required=True, help='payload from the pinned upstream portable ZIP')
+    parser.add_argument('--native-dll', type=Path, default=REPO / 'native/build/ac8_mouse_aim_010.dll')
+    parser.add_argument('--launcher-exe', type=Path, default=REPO / 'native/build/AC8 Integrated.exe')
+    parser.add_argument('--output', type=Path, default=REPO / f'dist/AC8-Integrated-Mod-v{version}-Portable')
+    parser.add_argument('--powershell', default='powershell.exe', help='PowerShell executable for the package check')
+    parser.add_argument('--vc-redist', type=Path, help='unmodified pinned Microsoft Visual C++ x64 Redistributable')
+    args = parser.parse_args()
+    print(json.dumps(build(args.runtime_root.resolve(), args.native_dll.resolve(), args.output.resolve(),
+                           args.launcher_exe.resolve(), args.powershell, args.vc_redist), indent=2))

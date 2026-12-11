@@ -25,14 +25,44 @@ function Get-AC8GameBuild([string]$Exe) {
  $builds=@{
   '51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F'='25201480'
   '3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2'='26002268'
+  '388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F'='26581806'
  }
  if(!(Test-Path -LiteralPath $Exe -PathType Leaf)){return $null}
  return $builds[[string](Get-AC8FileHash -LiteralPath $Exe).Hash]
 }
+function Save-AC8SetupSettings([string]$Root,[string]$GameRoot,[string]$Steam){
+ $option='"'+(Get-AC8SteamEntry $Root)+'" %command%'
+ $data=Get-AC8DataRoot $Root
+ $values=[ordered]@{
+  'game-path.txt'=$GameRoot
+  'steam-path.txt'=$Steam
+  'features.ini'='missile_mode=none'
+  'Steam-Launch-Option.txt'=$option
+ }
+ $original=@{};$temporary=@{}
+ try {
+  foreach($name in $values.Keys){
+   $path=Join-Path $data $name
+   $exists=Test-Path -LiteralPath $path
+   $original[$name]=[pscustomobject]@{Exists=$exists;Content=$(if($exists){[Convert]::ToBase64String([IO.File]::ReadAllBytes($path))}else{''})}
+   $temporary[$name]=$path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+   Set-Content -LiteralPath $temporary[$name] -Value $values[$name] -Encoding UTF8
+  }
+  foreach($name in $values.Keys){Move-Item -LiteralPath $temporary[$name] -Destination (Join-Path $data $name) -Force}
+ }catch{
+  foreach($name in $original.Keys){
+   $path=Join-Path $data $name
+   if($original[$name].Exists){[IO.File]::WriteAllBytes($path,[Convert]::FromBase64String([string]$original[$name].Content))}
+   elseif(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path -Force}
+  }
+  throw
+ }finally{foreach($path in $temporary.Values){if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path -Force}}}
+ return $option
+}
 function Assert-AC8PackageLocation([string]$PackageRoot,[string]$GameRoot) {
  $package=[IO.Path]::GetFullPath($PackageRoot).TrimEnd('\','/')
  $game=[IO.Path]::GetFullPath($GameRoot).TrimEnd('\','/')
- if($package.Equals($game,[StringComparison]::OrdinalIgnoreCase) -or $package.StartsWith($game+'\',[StringComparison]::OrdinalIgnoreCase)){
+ if($package.Equals($game,[StringComparison]::OrdinalIgnoreCase) -or $package.StartsWith($game+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){
   Stop-AC8Problem 'PACKAGE_LOCATION' '整合包放在了游戏目录内部。' "请关闭此窗口，将整个整合包文件夹移到游戏目录之外（例如 D:\Mods\AC8-Integrated），再运行 Setup.cmd。当前整合包：$package"
  }
 }
@@ -89,7 +119,7 @@ function Get-AC8ConsoleBanner([string]$PackageRoot,$Validation) {
  try{$info=Get-Content -LiteralPath (Join-Path $PackageRoot 'package-info.json') -Raw -Encoding UTF8|ConvertFrom-Json}catch{$info=$null}
  $version=if($info -and $info.native_controller_version){[string]$info.native_controller_version}elseif($info -and $info.version){[string]$info.version}else{'(unknown version)'}
  $candidate=($null -ne $Validation) -and ($Validation.candidateOnly -eq $true)
- $title='AC8 Integrated Mod '+$version+$(if($candidate){' [local candidate]'}else{''})+' - F4 PEACE/WAR flight control, optional missile module. Single-player only. Keep this console open.'
+ $title='AC8 Integrated Mod '+$version+$(if($candidate){' [local candidate]'}else{''})+' - F4 PEACE/WAR flight control. Offline single-player only. Keep this console open.'
  $keys='Mouse Aim: select Expert controls. F4 PEACE/WAR; F8 instructor; F9 recenter; F3 camera; F7 HUD, Alt+F7 gun cross; F10 reload settings; free-look/zoom keys from Keybindings.ini.'
  $ready=if($candidate){'Local candidate build, not a published release. Event recording is automatic.'}else{'Event recording is automatic; logs are archived when the game exits.'}
  return [pscustomobject]@{Title=$title;Keys=$keys;Ready=$ready}
