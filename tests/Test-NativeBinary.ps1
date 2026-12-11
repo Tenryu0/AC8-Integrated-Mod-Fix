@@ -61,9 +61,9 @@ using System;
 using System.Runtime.InteropServices;
 public static class AC8LoaderProbe
 {
-    [DllImport("kernel32.dll", EntryPoint="LoadLibraryExW", SetLastError=true, CharSet=CharSet.Unicode)]
+    [DllImport("kernel32.dll", EntryPoint="LoadLibraryExW", SetLastError=true, CharSet=CharSet.Unicode, ExactSpelling=true)]
     public static extern IntPtr MapRuntime(string path, IntPtr file, uint flags);
-    [DllImport("kernel32.dll", EntryPoint="LoadLibraryW", SetLastError=true, CharSet=CharSet.Unicode)]
+    [DllImport("kernel32.dll", EntryPoint="LoadLibraryW", SetLastError=true, CharSet=CharSet.Unicode, ExactSpelling=true)]
     public static extern IntPtr LoadModule(string path);
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Ansi, ExactSpelling=true)]
     public static extern IntPtr GetProcAddress(IntPtr module, string name);
