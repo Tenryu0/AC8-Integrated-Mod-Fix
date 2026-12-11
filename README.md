@@ -1,6 +1,7 @@
 # AC8 Integrated Mod v2.5.3-26581806-unofficial-r1
 
 禁止用于线上或多人游戏。
+鉴于 [CreeperUX](https://github.com/CreeperUX/AC8-Integrated-Mod) 开发的原始版本更新滞后，自行制作的临时先行版。
 
 CreeperUX v2.5.3 的非官方 Windows x64 便携修复版，适配《ACE COMBAT 8》Steam 第二赛季 Build **26581806**。仅限离线单人战役。启动器校验游戏 EXE 的 SHA-256，并保留对 Build 25201480 和 26002268 的识别。
 
