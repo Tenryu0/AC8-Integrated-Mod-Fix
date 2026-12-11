@@ -4,12 +4,6 @@ CreeperUX v2.5.3 的非官方 Windows x64 便携修复版，适配《ACE COMBAT 
 
 按原版方式使用 WAR 鼠标指向飞控、键盘接管、准星、视角和设置。F2 头瞄与 F3 原生相机沿用原有行为和校验。对应签名或实时数据校验失败时，相关功能会停用并记录原因，鼠标主飞控可继续运行。F2 和 F3 在第二赛季仍需进游戏验证。
 
-## Project Team
-
-| 成员 | 角色 | 职责 |
-| --- | --- | --- |
-| <a href="https://github.com/Tenryu0"><img src="https://avatars.githubusercontent.com/u/103733922?v=4" width="40" height="40" alt="Tenryu0 的 GitHub 头像"></a> **[Tenryu0](https://github.com/Tenryu0)** | Project Lead / Product Manager | 项目管理、需求设计、实机测试及质量验收 |
-| <a href="https://github.com/codex"><img src="https://avatars.githubusercontent.com/u/267193182?v=4" width="40" height="40" alt="Codex 的 GitHub 头像"></a> **[Codex](https://github.com/codex)** | Software Engineer | 代码开发、兼容性修复、编译及自动化测试 |
 
 ## Upstream Credits
 
