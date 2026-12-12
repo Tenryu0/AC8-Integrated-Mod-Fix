@@ -28,12 +28,14 @@ class ReleaseTests(unittest.TestCase):
         self.tag = 'v' + self.old
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.notes = Path(folder.name) / 'notes.md'
+        # Windows TEMP can contain an 8.3 alias (RUNNER~1). The release
+        # selector resolves it before constructing the exact upload paths.
+        self.temp = Path(folder.name).resolve(strict=True)
+        self.notes = self.temp / 'notes.md'
         self.title = f'AC8 Integrated Mod {self.tag} — Community Maintained Edition'
         self.canonical = self.notes.parent / f'RELEASE-{self.tag}.md'
         self.notes.write_text(f'# {self.title}\n\n测试说明\nEnglish notes', encoding='utf-8')
         self.canonical.write_bytes(self.notes.read_bytes())
-        self.temp = Path(folder.name)
         self.stack = stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         self.output = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))

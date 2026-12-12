@@ -12,6 +12,7 @@ jobs:
           python-version: '3.13'
       - name: Exercise release.bat in an isolated Windows console
         run: python -B -X utf8 tests/test_release_windows.py
+      - run: python -B -X utf8 tests/test_release.py
       - run: python -m pip install -r requirements-dev.txt
       - run: python scripts/validate-source.py
       - run: python -X utf8 tools/check-localization.py
@@ -28,7 +29,6 @@ jobs:
       - run: python -X utf8 tests/test_integration.py
       - run: python -X utf8 tests/test_missile_modes.py
       - run: python -X utf8 tests/test_feature_groups.py
-      - run: python -B -X utf8 tests/test_release.py
       - run: python -B -X utf8 scripts/release.py --dry-run
       - name: Check versioned bilingual release notes
         run: python -B -X utf8 -c "import json; from scripts import release; release.release_notes('v'+json.load(open('version.json'))['version'])"
