@@ -3,13 +3,16 @@
 **/build/
 **/test-runtime/
 /dist/
+# Local compatibility reports, including custom --out directories.
+[rR][eE][pP][oO][rR][tT].[jJ][sS][oO][nN]
+[rR][eE][pP][oO][rR][tT].[mM][dD]
 /.venv/
 **/sessions/
 **/active-session.json
 **/cleanup-backups/
 **/Steam-Launch-Option.txt
 *.dll
-*.exe
+*.[eE][xX][eE]
 *.obj
 *.pdb
 *.lib

@@ -42,21 +42,56 @@ Write-Host "扫描退出码 $code"
 
 默认输出在已被 Git 忽略的 `dist/compatibility/`，也可指定仓库外本地归档目录。每次新建含 UTC 时间、模式、哈希前缀和随机后缀的子目录。报告不包含输入的完整路径。JSON 中的地址和差值为整数，Markdown 使用十六进制。JSON 的 `signatures` 保存源码数组名与匹配模式，`??` 表示通配字节。原始命中数全量统计，样例列表每类最多展示 24 项。
 
-## Steam 更新后
+## Build 26581806 第二轮真实 EXE 基准结论
 
-先单独保留上次已验证的本地备份及其报告。新文件通常位于游戏目录的 `Game\Binaries\Win64\AceCombat8.exe`。从 Steam 本地清单 `steamapps\appmanifest_2288340.acf` 记录本次安装的 buildid。该清单只能证明当前安装记录，不能证明另存的 EXE 身份。对未收录的哈希，报告将 Build 标为未知。
+2026-12-12，维护者在 Windows 10 上用归档的 `AceCombat8_26581806.exe` 完成第二轮扫描。两份报告的版本身份、签名和结果一致，`diagnostics.rows` 覆盖全部 10 个 actor 候选。下列结果可用作后续更新的对照基准。
+
+|目标|原始命中 → 筛选后|独立定位 RVA|静态结论|
+|---|---:|---|---|
+|主飞控 yaw|1 → 1|`0x04D2E420`|已确认|
+|F2 select|1 → 1|`0x728E490`|已确认|
+|F2 site|1 → 1|`0x7D6EDAC`|已确认，调用目标为 select|
+|F3 vtable|1 → 1|`0xC9E94E0`|已确认，槽 241 指向 update|
+|F3 update|4 → 1|`0x70BB590`|已确认，虚表关系排除了其他命中|
+|F3 cache|1 → 1|`0x48F1170`|已确认|
+|F3 actor|11,327 → 10|`null`|冲突，保留全部候选|
+
+**`0x3FCD550` 是 Build 26581806 实际使用的 actor 兼容性参考地址。** 它来自 Issue #13 的外推，已用于 `native/src/native_camera.h` 的版本表。真实 EXE 中该地址的 `+0x19` 指纹命中，且通过独立候选筛选。源码沿用同一估计，不能算作第二份独立证据。注册时检查指纹，运行时另行读取 pawn 和 root。实机功能正常也不能证明该函数身份唯一。
+
+- 四个候选在单条可能路径上覆盖了位置区间的 24 字节，其中两个还能将指纹处的 RCX 追溯到入口参数。
+- 这两个候选为 `0x3FCD550`（121 字节）和 `0x7D239E0`（125 字节）。二者的前缀指令形态摘要相同，均在 `+0x23` 判空，随后在 `+0x25` 和 `+0x30` 读取相对指针的 `+0x220` 和 `+0x230`。没有观察到可区分它们的 update 或 cache 直接调用关系。
+- 这两项只用于人工对照。扫描器仍保留 10 个候选、`actor.status=冲突`、`actor.rva=null` 和 `static_checks_passed=false`。本次基准的预期退出码为 **2**。本阶段到此收尾，无需继续第三轮身份分析。
+
+## 下次 Steam 更新后，优先用归档基准做新旧对照
+
+1. 保留原基准 EXE 和本机报告，勿用新版覆盖。退出游戏，等待 Steam 完成更新。在 `steamapps\appmanifest_2288340.acf` 记录当前安装的 buildid，并另存新版 EXE。未知哈希不能仅凭文件名或当前清单认定版本。
+2. 首选 `scan.bat` 菜单 **3**。先输入新版 EXE，再输入归档的 `AceCombat8_26581806.exe` 作为旧版，最后指定仓库外的本地归档目录。也可以在仓库根目录执行以下 PowerShell 命令，先将路径改为实际位置。
 
 ```powershell
-$new = 'D:\SteamLibrary\steamapps\common\游戏目录\Game\Binaries\Win64\AceCombat8.exe'
-$out = 'D:\AC8 归档\扫描报告'
-python -B -X utf8 -m tools.compatibility --mode new "$new" --out "$out"
-
-# 可选。对照文件可直接使用 Build 26581806
 $base = 'D:\AC8 归档\AceCombat8_26581806.exe'
+$new = 'D:\AC8 归档\新版\AceCombat8.exe'
+$out = 'D:\AC8 归档\扫描报告'
+$expected = '388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F'
+if ((Get-FileHash -LiteralPath $base -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+    throw '旧版文件与 Build 26581806 不符，请检查归档路径'
+}
+if ((Get-FileHash -LiteralPath $new -Algorithm SHA256 -ErrorAction Stop).Hash -eq $expected) {
+    throw '两份文件相同，请确认 Steam 已更新并检查新版路径'
+}
 python -B -X utf8 -m tools.compatibility --mode diff "$new" --old "$base" --out "$out"
+$code = $LASTEXITCODE
+if ($code -notin @(0, 2)) { throw "对照扫描未完成，退出码 $code" }
+Write-Host "已生成对照报告，退出码 $code。请分别检查 previous 和 current。"
 ```
 
-每份文件独立定位，差值为新 RVA 减旧 RVA。不会用差值补全缺失结果。两份报告中的 actor 即使有数值也要保留其候选状态。若只有新文件，直接与报告中的 Issue 参考列比较。
+3. **先复核旧版。** 打开本次输出的 `report.json`。确认 `previous.is_baseline=true`，检查 `previous.targets` 能否复现上表。若基准出现额外差异，先检查文件、扫描器及源码签名版本。旧版 actor 的已知冲突就会让整个 diff 返回 2，不能仅据此判断新版是否回归。
+4. **按功能匹配。** 同一套源码签名分别扫描两份文件。将 `current.targets` 与 `previous.targets` 逐项比较，先核对 yaw 的完整掩码命中、F2 调用点到入口的关系、F3 表首引用和槽 241 到 update 的关系，再核对 cache。查看原始命中数与筛选后的唯一性，不能用历史 RVA 差值补齐缺失结果。
+5. **单独对照 actor。** 在两侧的 `targets.actor.diagnostics.rows` 中，以旧版实际使用的参考行及其相似候选为对照，人工比较新版各候选的前缀摘要、RCX 来源、判空、字段读取宽度与调用关系。摘要相同只表示局部形态相似。保留冲突和未确认字段，禁止按最近地址或旧版表项自动选定。任一侧无唯一 RVA 时，`diff.actor.delta` 为空。
+6. 将新旧文件的 Build ID、SHA256、扫描器提交和复核结论在本机分开归档。仅在拿不到旧版备份时，才使用菜单 2 或 `python -B -X utf8 -m tools.compatibility --mode new "$new" --out "$out"` 单独扫描，并注明缺少双文件对照。
+
+### 归档与提交边界
+
+游戏 EXE 和原始扫描报告只保存在本地。推荐使用仓库外、未开启云同步的目录。仓库的 `.gitignore` 排除了默认 `dist/`、任意层级的 EXE 及扫描器生成的 `report.json`、`report.md`。不要强制添加、改名后提交或将它们打包进其他附件。提交前用 `git diff --cached --name-only` 检查暂存区，只提交源码、测试和必要的结论摘要。
 
 ### 如何判读
 
@@ -70,7 +105,7 @@ python -B -X utf8 -m tools.compatibility --mode diff "$new" --old "$base" --out 
 
 ### 七个目标与证据来源
 
-参考 [andyraptor007 的 Issue #13](https://github.com/CreeperUX/AC8-Integrated-Mod/issues/13) 和仓库原生源码。下表为 26581806 的**对照值**，不代表已扫描本地备份。
+参考 [andyraptor007 的 Issue #13](https://github.com/CreeperUX/AC8-Integrated-Mod/issues/13) 和仓库原生源码。下表列出 26581806 的参考值与独立检查方法。实际结果见上方第二轮基准结论。
 
 |目标|参考 RVA|独立检查|
 |---|---:|---|
@@ -80,13 +115,13 @@ python -B -X utf8 -m tools.compatibility --mode diff "$new" --old "$base" --out 
 |F3 vtable|0xC9E94E0|搜索只读非执行节中 8 字节对齐的 ImageBase+update 指针。由槽 241 反推表首，槽 0、240、242 必须指向可执行节，再核对 RIP 相对 LEA 对表首的引用|
 |F3 update|0x70BB590|native_camera.h 的 update_bytes 与表槽联合筛选，缺少表首引用只能给候选|
 |F3 cache|0x48F1170|唯一精确匹配 cache_bytes，核对返回 rcx+0x14A0 的 getter|
-|F3 actor|0x3FCD550，原 Issue 外推|先全局匹配 actor_bytes，再检查函数内偏移、异常目录与指令边界。始终需要独立复核|
+|F3 actor|0x3FCD550，当前版本实际使用的参考值|先全局匹配 actor_bytes，再检查函数内偏移、异常目录与指令边界。始终需要独立复核|
 
 表首引用按 RIP 相对 LEA 模式查找。若命中在异常目录记录的函数起点后 4096 字节以内，还会从起点反汇编排除指令内部误匹配。缺少这种边界信息时，模式命中无法单独证明类型归属。
 
 Issue 正文的 update/cache 签名长度写作 14/9，当前源码实际为 **15/8**。扫描器运行时读取源码，F2/F3 按原生校验逐字节匹配，只有 yaw 使用源码掩码。C++ 表按 PE 时间戳和映像大小查询，包含 25201480、26002268、26581806。yaw 的固定对照值仅来自 Issue。源码没有规定 update 必须直接调用 cache 或 actor，工具不会虚构这两条调用关系。
 
-**actor 单独复核。** 短指纹出现在函数起点 +0x19。若有有效 x64 异常目录，起点必须等于对应 RUNTIME_FUNCTION 的 BeginAddress，整条指令必须落在记录内。从起点经 Capstone 顺序解码到该偏移，排除落在其他指令内部的字节。记录同一短窗口中直接读取 [rax+0x220] 的旁证。没有异常目录时只能得到弱候选。没有命中或多解时保留报告，人工核对边界、读取路径、调用者和反射结果，严禁按历史距离选最近值。[Tenryu0 的后续实测反馈](https://github.com/CreeperUX/AC8-Integrated-Mod/issues/13#issuecomment-7639540196) 说明 r2 三项功能曾正常运行，不能单独证明 actor 的语义。
+**actor 检查范围。** 短指纹出现在函数起点 +0x19。若有有效 x64 异常目录，起点必须等于对应 RUNTIME_FUNCTION 的 BeginAddress，整条指令必须落在记录内。从起点经 Capstone 顺序解码到该偏移，排除落在其他指令内部的字节。记录同一短窗口中直接读取 [rax+0x220] 的旁证。没有异常目录时只能得到弱候选。没有命中或多解时保留报告，人工核对边界、读取路径、调用者和反射结果，严禁按历史距离选最近值。[Tenryu0 的后续实测反馈](https://github.com/CreeperUX/AC8-Integrated-Mod/issues/13#issuecomment-7639540196) 说明 r2 三项功能曾正常运行，不能单独证明 actor 的语义。
 
 ### actor 多个候选时怎样复核
 
