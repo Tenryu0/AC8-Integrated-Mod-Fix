@@ -7,6 +7,8 @@ import struct
 from capstone import Cs, CS_AC_READ, CS_ARCH_X86, CS_MODE_64
 from capstone.x86 import X86_OP_MEM, X86_REG_RAX
 
+from .actor_context import diagnostics
+
 CONFIRMED, CANDIDATE, CONFLICT, FAILED = '已确认', '候选', '冲突', '失败'
 SAMPLE = 24
 SLOT = 241
@@ -210,5 +212,10 @@ def locate(image, patterns):
         note = f'{error}，不能核对函数边界。'
     update, vtable = camera(image, hits['update'], functions)
     cache = result(hits['cache'], hits['cache'], '精确匹配返回 rcx + 0x14A0 的 getter，要求唯一。')
+    actors = actor(image, hits['actor'], functions, note)
+    # Diagnostics observe the existing survivors only. They never select a winner.
+    anchors = {key: item['rva'] for key, item in [('update', update), ('cache', cache)]
+               if item['status'] == CONFIRMED}
+    actors['diagnostics'] = diagnostics(image, functions, actors['evidence'][:SAMPLE], anchors)
     return dict(yaw=yaw, select=select, site=site, vtable=vtable, update=update,
-                cache=cache, actor=actor(image, hits['actor'], functions, note))
+                cache=cache, actor=actors)

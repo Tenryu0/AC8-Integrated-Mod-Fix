@@ -22,6 +22,54 @@ def verdict(scan):
     return '静态检查通过' if scan['static_checks_passed'] else '静态检查未通过，需复核'
 
 
+def actor_comparison(actor):
+    diag = actor.get('diagnostics')
+    if not diag or not diag['rows']:
+        return []
+    rows = diag['rows']
+    lines = ['', '### F3 actor 候选对照', '',
+             f"扩展检查 {len(rows)}/{actor['candidate_count']} 个候选。旧记录中的空值只表示短窗口未发现直接读取。",
+             '下表各项仅供人工复核，不改变原始候选集、状态或退出码。', '',
+             '|入口 RVA|函数字节|前缀摘要|入口 RCX 可追踪|判空分支|单路径读取位置字节|直接入站 已核对/原始|相机直接调用|',
+             '|---|---:|---|---|---:|---:|---:|---|']
+    for row in rows:
+        inc = row['incoming']
+        calls = f"{inc['verified_count']}/{inc['raw_count']}"
+        start = hx(row['start'])
+        if 'error' in row:
+            lines.append(f"|{start}|—|—|—|—|—|{calls}|{row['error']}|")
+            continue
+        summary = row['shape_sha256'][:12]
+        entry = '是' if row['linear_entry_rcx'] else '未知'
+        links = '、'.join(row['camera_links']) or '—'
+        lines.append(f"|{start}|{row['function_size']}|{summary}|{entry}|{len(row['null_branches'])}|"
+                     f"{row['position_bytes_on_one_path']}/24|{calls}|{links}|")
+
+    lines += ['', '- 单路径覆盖 +0x220 至 +0x237 的候选　' + addresses(diag['position_span']),
+              '- 与已定位 update 或 cache 存在直接调用线索的候选　' + addresses(diag['direct_camera_edges']),
+              '- 两类线索均非必要条件。覆盖字节不证明数据类型，空值不排除间接访问或其他路径。',
+              f"- 每个函数最多分析 {diag['window_bytes']} 字节、{diag['state_limit']} 个状态。"
+              '前缀摘要按指令形态分组。入口 RCX 只检查顺序路径，不能证明对象类型。', '']
+    for row in rows:
+        if 'error' in row:
+            continue
+        inc = row['incoming']
+        loads = '、'.join(f"{load['offset']:+#x}×{load['width']}B" for load in row['loads']) or '—'
+        callers = sorted({c['start'] for c in inc['callers']})
+        limits = list(row['stop_reasons'])
+        if row['window_truncated']:
+            limits.append('window_limit')
+        if inc['unverified_count']:
+            limits.append('部分入站未核对')
+        lines.append(f"- **{hx(row['start'])}**　指针相关读取 {loads}，直接调用者样例 {addresses(callers)}。")
+        for name, shared in row['shared_callers'].items():
+            lines.append(f"  - 与 {name} 的共同调用者样例 {addresses(shared)}")
+        if limits:
+            lines.append('  - 分析限制　' + '、'.join(limits))
+    lines += ['', '更多证据见 JSON 的 targets.actor.diagnostics.rows，包括调用点、出站目标和未核对原因。']
+    return lines
+
+
 def describe(scan, title):
     info = scan['identity']
     build = scan['build'] or '未知（SHA256 未收录）'
@@ -76,6 +124,7 @@ def describe(scan, title):
             for e in t['evidence']:
                 lines.append(f"  - 候选 {hx(e['start'])}，指纹 {hx(e['fingerprint'])}，"
                              f"后续 +0x220 读取 {hx(e['root_220_read'])}")
+    lines += actor_comparison(scan['targets']['actor'])
     lines += ['', '### 结构体字段独立检查', '', '|模块|字段|沿用偏移|静态线索|状态|',
               '|---|---|---:|---|---|']
     for f in scan['field_checks']:
