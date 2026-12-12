@@ -11,14 +11,7 @@ $upstreamDllHash='5AF00958DC3BA4C5C1D670C6BE36C2A7FA0BC7F6787A646FE91A31F31ECC36
 $dllPath='Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ac8_mouse_aim_010.dll'
 $source=(Get-Item -LiteralPath $PackageRoot).FullName
 
-function Assert-Refusal($Action,[string]$MessagePattern,[string]$Code) {
- try {& $Action | Out-Null} catch {
-  if($Code){if($_.Exception.Data['AC8Code'] -ne $Code){throw}}
-  elseif($_.Exception.Message -notmatch $MessagePattern){throw}
-  return
- }
- throw "Expected refusal matching $MessagePattern $Code"
-}
+. (Join-Path $PSScriptRoot 'Assert-Refusal.ps1')
 function Get-RealDigest([string]$Path) {
  return (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
 }
@@ -187,7 +180,7 @@ try {
  $cacheDigest=Get-RealDigest $cacheDll
  Set-Content -LiteralPath (Join-Path $package 'app-settings.json') -Value '{"auto_update_check":true}' -Encoding ASCII
  foreach($action in 'UpdateCheck','UpdateAuto','Repair'){
-  Assert-Refusal {Invoke-AC8GuiAction -Action $action -Root $package -GamePath $game -SteamPath $steam} 'validate argument.+Action|portable'
+  Assert-Refusal {Invoke-AC8GuiAction -Action $action -Root $package -GamePath $game -SteamPath $steam} -GuiActionValidation
  }
  $localMetadata=Join-Path $package 'package-info.json'
  $initialMetadata=[IO.File]::ReadAllBytes($localMetadata)

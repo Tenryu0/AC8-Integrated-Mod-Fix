@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 Import-Module Microsoft.PowerShell.Utility
+& (Join-Path $PSScriptRoot 'Test-GuiActionRefusal.ps1')
 $repo=Split-Path $PSScriptRoot -Parent;$template=Join-Path $repo 'package-template'
 . (Join-Path $template 'Gui-Core.ps1')
 function Get-Process {param($Name,$ErrorAction) return $null}
