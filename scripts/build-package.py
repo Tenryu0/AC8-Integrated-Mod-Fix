@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -54,8 +54,8 @@ def verify_native_dll(path):
         raise ValueError('The supplied DLL is the incompatible upstream release binary')
 
 
-def write_json(path, value):
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+def write_json(path, value, newline=None):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline=newline)
 
 
 def write_archive(output, pinned_files):
@@ -92,7 +92,7 @@ def write_archive(output, pinned_files):
 
 
 def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC8 Integrated.exe',
-          powershell='powershell.exe', vc_redist=None, external_runtime=False):
+          powershell='powershell.exe', vc_redist=None, external_runtime=False, player_only=False):
     subprocess.run([sys.executable, str(REPO / 'scripts/generate-hud-theme.py'), '--check'], check=True)
     version = json.loads((REPO / 'version.json').read_text(encoding='utf-8'))
     runtime = json.loads((REPO / 'runtime-dependencies.json').read_text(encoding='utf-8'))
@@ -148,35 +148,51 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
             shutil.copytree(REPO / name, staged / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         for name in ('README.md', 'README.en.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md'):
             shutil.copy2(REPO / name, staged / name)
-        native_source = staged / 'source/MouseAim'
-        shutil.copytree(REPO / 'native', native_source,
-                        ignore=shutil.ignore_patterns('build', 'test-runtime', '__pycache__', '*.pyc'))
-
         native_digest = sha(dll)
-        write_json(staged / 'docs/SOURCE-SNAPSHOT.json', {
-            'source_version': version['version'],
-            'native_sha256': native_digest.upper(),
-            'note': 'Native source and DLL hashes generated from the contents of this portable package.',
-            'files': [
-                {'path': path.relative_to(staged).as_posix(), 'sha256': sha(path)}
-                for path in sorted(native_source.rglob('*')) if path.is_file()
-            ],
-        })
+        if player_only:
+            if not external_runtime:
+                raise ValueError('玩家包必须使用外部运行库')
+            expected = set((REPO / 'scripts/portable-files.txt').read_text(encoding='utf-8').splitlines())
+            for path in staged.rglob('*'):
+                if path.is_file() and path not in runtime_targets and path.relative_to(staged).as_posix() not in expected:
+                    path.unlink()
+        else:
+            native_source = staged / 'source/MouseAim'
+            shutil.copytree(REPO / 'native', native_source,
+                            ignore=shutil.ignore_patterns('build', 'test-runtime', '__pycache__', '*.pyc'))
+
+            write_json(staged / 'docs/SOURCE-SNAPSHOT.json', {
+                'source_version': version['version'],
+                'native_sha256': native_digest.upper(),
+                'note': 'Native source and DLL hashes generated from the contents of this portable package.',
+                'files': [
+                    {'path': path.relative_to(staged).as_posix(), 'sha256': sha(path)}
+                    for path in sorted(native_source.rglob('*')) if path.is_file()
+                ],
+            })
+        # Match the Windows release manifest when packaging on another host.
+        order = PureWindowsPath if player_only else None
+        newline = '\r\n' if player_only else None
         manifest = [
             {'Path': path.relative_to(payload).as_posix(), 'SHA256': sha(path).upper()}
-            for path in sorted(payload.rglob('*')) if path.is_file()
+            for path in sorted(payload.rglob('*'), key=order) if path.is_file()
         ]
-        write_json(staged / 'payload-manifest.json', manifest)
+        write_json(staged / 'payload-manifest.json', manifest, newline)
         write_json(staged / 'package-info.json', dict(
             version, native_sha256=native_digest, external_runtime=external_runtime,
             visual_cpp_runtime=dict(redistributable, bundled=vc_redist is not None),
-        ))
+        ), newline)
         subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
                         str(staged / 'Check-Package.ps1'), '-PackageRoot', str(staged)], check=True)
         if external_runtime:
             for target in runtime_targets:
                 target.unlink()
         staged_archive = write_archive(staged, pinned_files)
+        if player_only:
+            with zipfile.ZipFile(staged_archive) as package:
+                required = {f'{output.name}/{name}' for name in expected}
+                if set(package.namelist()) != required:
+                    raise ValueError(f'玩家包文件清单不符: {required ^ set(package.namelist())}')
         digest = sha(staged_archive)
         staged.rename(output)
         staged_archive.rename(archive)
@@ -197,6 +213,7 @@ if __name__ == '__main__':
     parser.add_argument('--vc-redist', type=Path, help='unmodified pinned Microsoft Visual C++ x64 Redistributable')
     parser.add_argument('--external-runtime', action='store_true',
                         help='exclude upstream binaries from the ZIP and provision them from their official release')
+    parser.add_argument('--player-only', action='store_true', help='restrict to the reviewed portable player files')
     args = parser.parse_args()
     print(json.dumps(build(args.runtime_root.resolve(), args.native_dll.resolve(), args.output.resolve(),
-                           args.launcher_exe.resolve(), args.powershell, args.vc_redist, args.external_runtime), indent=2))
+                           args.launcher_exe.resolve(), args.powershell, args.vc_redist, args.external_runtime, args.player_only), indent=2))
