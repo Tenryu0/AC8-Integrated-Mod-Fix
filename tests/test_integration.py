@@ -5,6 +5,11 @@ root=Path(__file__).resolve().parents[1]/'package-template'
 for p in (root/'payload').rglob('*.lua'):
  lua=LuaRuntime();lua.execute('assert(load(...))',p.read_text(encoding='utf-8-sig'))
 source=(root/'payload/Game/Binaries/Win64/ue4ss/Mods/AC8SourceInit/Scripts/main.lua').read_text()
+lua=LuaRuntime()
+lua.execute("function print(line) status=line end")
+lua.execute(source)
+assert 'SOURCE_FAILED reason=missing-initialization-api' in lua.globals().status
+assert lua.eval('package.loaded.msl_visuals') is None
 for case in ('normal','visual-failure','source-failure'):
  lua=LuaRuntime();lua.globals().case=case
  lua.execute(r'''

@@ -41,6 +41,22 @@ function LoadAsset(path)if path==original.tablePath then return tableObject end;
 function StaticFindObject(path)return assert(classes[path],path)end
 package.preload.source_retention=function()return {acquire=function()return {hold=function()end}end}end
 local source=require('source_init')
+-- Reject incompatible reflected types, missing classes, rows and fields before any write.
+local getType=tableObject.GetRowStruct
+tableObject.GetRowStruct=function()return {IsValid=function()return true end,GetFullName=function()return 'UnknownLayout' end}end
+assert(not source.apply(false).ok and #writes==0)
+tableObject.GetRowStruct=getType
+local path=original.profiles[1].path
+local cls=classes[path];classes[path]=nil
+assert(not source.apply(false).ok and #writes==0)
+classes[path]=cls
+local row=rows['table:EASY'];rows['table:EASY']=nil
+assert(not source.apply(false).ok and #writes==0)
+rows['table:EASY']=row
+local last=spec.patches[#spec.patches]
+values[last.row][last.field]=nil
+assert(not source.apply(false).ok and #writes==0)
+values[last.row][last.field]=last.before
 local result=source.apply(false);assert(result.ok and result.verified==#spec.patches)
 for _,p in ipairs(original.patches)do
  local expected=(test_mode=='full' or p.field=='HomingForesightAmount')and p.after or p.before

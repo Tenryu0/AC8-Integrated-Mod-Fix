@@ -122,7 +122,7 @@ $payload=Join-Path $package 'payload'
 Set-Content -LiteralPath (Join-Path $payload 'Game/Binaries/Win64/dwmapi.dll') -Value 'fixture loader'
 $native=Join-Path $payload 'Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ac8_mouse_aim_010.dll'
 Set-Content -LiteralPath $native -Value 'fixture MouseAim DLL'
-@{release_channel='unofficial-portable';native_sha256=(Get-AC8FileHash -LiteralPath $native).Hash} |
+@{release_channel='community-portable';native_sha256=(Get-AC8FileHash -LiteralPath $native).Hash} |
  ConvertTo-Json | Set-Content -LiteralPath (Join-Path $package 'package-info.json')
 Set-Content -LiteralPath (Join-Path $package 'game-path.txt') -Value $f.Game -Encoding UTF8
 $manifest=@(Get-ChildItem -LiteralPath $payload -File -Recurse | ForEach-Object {[pscustomobject]@{Path=$_.FullName.Substring($payload.Length+1);SHA256=(Get-FileHash -LiteralPath $_.FullName).Hash}})

@@ -17,7 +17,7 @@ New-Mod 'shared' @('Scripts/main.lua')
 New-Mod 'Bad Name' @('Scripts/main.lua')
 $outside=Join-Path $root 'outside';New-Item -ItemType Directory -Path (Join-Path $outside 'Scripts') -Force | Out-Null;Set-Content -LiteralPath (Join-Path $outside 'Scripts/main.lua') -Value '--' -Encoding ASCII
 New-Item -ItemType Directory -Path (Join-Path $extra 'Linked') | Out-Null
-New-Item -ItemType Junction -Path (Join-Path $extra 'Linked/Scripts') -Target (Join-Path $outside 'Scripts') | Out-Null
+New-Item -ItemType $(if([IO.Path]::DirectorySeparatorChar -eq '\'){'Junction'}else{'SymbolicLink'}) -Path (Join-Path $extra 'Linked/Scripts') -Target (Join-Path $outside 'Scripts') | Out-Null
 $found=@(Get-AC8ExtraMods $package)
 $byName=@{};foreach($m in $found){$byName[$m.Name]=$m}
 if($found.Count -ne 9){throw "Expected 9 folders, got $($found.Count)"}

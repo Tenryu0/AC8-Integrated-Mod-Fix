@@ -23,4 +23,4 @@ camera_height_m=6
 
 After mission initialization, a new player aircraft, scripted-camera handback or pause recovery, the controller waits for a short stable interval and recenters once. Releasing C does not use that scripted-camera recenter path. Press F9 for a manual recenter.
 
-Different missions and camera transitions still require live testing. If reporting a camera problem, include F3 mode, C state, aircraft, mission and the steps immediately before the issue.
+If reporting a camera problem, include F3 mode, C state, aircraft, mission and the steps immediately before the issue.

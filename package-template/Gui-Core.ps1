@@ -8,7 +8,8 @@ function Get-AC8GuiSavedPath([string]$Root,[string]$Name){
  return ''
 }
 function Invoke-AC8GuiAction {
- param([ValidateSet('Discover','Check','Save','Start','Recover')][string]$Action,[string]$Root,[string]$GamePath,[string]$SteamPath,[ValidateSet('none')][string]$MissileMode='none',[bool]$ConfirmRecovery=$false)
+ param([ValidateSet('Discover','Check','Save','Start','Recover')][string]$Action,[string]$Root,[string]$GamePath,[string]$SteamPath,[ValidateSet('none','guidance','full','custom')][string]$MissileMode='none',
+ [bool]$ConfirmRecovery=$false,[string[]]$MissileOptions=@(),[bool]$ExtraModsEnabled=$false)
  Assert-AC8PortableLayout $Root
  if($Action -eq 'Discover'){
   $found=Find-AC8Installations -GamePath $GamePath -SteamPath $SteamPath
@@ -63,14 +64,16 @@ function Invoke-AC8GuiAction {
  }
  if($running){Stop-AC8Problem 'GAME_RUNNING' '游戏正在运行。' '请正常退出游戏，等待清理完成后再操作。'}
  if($active -or $residuals.Count){Stop-AC8Problem 'LOADER_CONFLICT' '存在未完成会话或加载器残留。' '请先点击“备份并清理”，确认归属并完成清理后再操作。'}
+ $features=New-AC8FeatureSelection $MissileMode $MissileOptions $ExtraModsEnabled
  if($Action -eq 'Save'){
   Assert-AC8WriteAccess (Get-AC8DataRoot $Root)
   Assert-AC8WriteAccess (Join-Path $game 'Game/Binaries/Win64')
-  $option=Save-AC8SetupSettings $Root $game $steam
-  return [pscustomobject]@{Success=$true;Title='设置已保存';Message='路径及离线鼠标飞控设置已保存。首次设置或移动整合包后，请复制启动选项到 Steam。';GameRoot=$game;Option=$option}
+  $option=Save-AC8SetupSettings $Root $game $steam $features
+  return [pscustomobject]@{Success=$true;Title='设置已保存';Message='路径及功能已保存，下次启动生效。首次设置或移动整合包后，请复制启动选项到 Steam。';GameRoot=$game;Option=$option}
  }
  $savedGame=Get-AC8GuiSavedPath $Root 'game-path.txt';$savedSteam=Get-AC8GuiSavedPath $Root 'steam-path.txt'
- if($savedGame -ne $game -or $savedSteam -ne $steam){Stop-AC8Problem 'UNSAVED' '当前选择尚未保存。' '先点击“保存设置”，再启动游戏。'}
+ $savedFeatures=Read-FeatureSettings (Join-Path (Get-AC8DataRoot $Root) 'features.ini')
+ if($savedGame -ne $game -or $savedSteam -ne $steam -or ($savedFeatures.Lines -join '|') -cne ($features.Lines -join '|')){Stop-AC8Problem 'UNSAVED' '当前选择尚未保存。' '先点击“保存设置”，再启动游戏。'}
  & (Join-Path $Root 'Launch-AC8-via-Steam.ps1')
  return [pscustomobject]@{Success=$true;Title='已发送启动请求';Message='Steam 将执行云同步并启动游戏。是否成功进入游戏，请以 Steam 和游戏窗口为准；保留启动控制台以便退出后清理。';GameRoot=$game;Option=$null}
 }

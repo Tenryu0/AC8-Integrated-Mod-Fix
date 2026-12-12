@@ -1,3 +1,8 @@
+-- Fail closed before registering optional callbacks on an incompatible UE4SS build.
+if type(RegisterInitGameStatePreHook)~='function' or type(ExecuteInGameThreadAfterFrames)~='function' then
+ print('[AC8SourceInit] SOURCE_FAILED reason=missing-initialization-api\n')
+ return
+end
 local source=require('source_init')
 local config=require('config')
 local visuals
@@ -54,4 +59,4 @@ ExecuteInGameThreadAfterFrames(2,function()
  ready=true
  applyAt('engine-ready')
 end)
-log('CANDIDATE loaded; source-field validation is not proof of flight/lock/fuse/salvo behavior.')
+log('Loaded. Waiting for game data.')

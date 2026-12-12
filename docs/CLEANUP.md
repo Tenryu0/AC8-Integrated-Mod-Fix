@@ -2,7 +2,7 @@
 
 **简体中文** | [English](en/CLEANUP.md)
 
-**用于处理旧版 AC8 Integrated 清理不完整导致的启动冲突。** 下载 [AC8-Cleanup-v1.0.0.zip](https://github.com/CreeperUX/AC8-Integrated-Mod/releases/download/cleanup-v1.0.0/AC8-Cleanup-v1.0.0.zip)，或打开 [清理工具发布页](https://github.com/CreeperUX/AC8-Integrated-Mod/releases/tag/cleanup-v1.0.0)。这是独立维护工具，不包含飞控、导弹模块或游戏运行库，不需要重新安装整合包或 Python。
+优先使用当前便携目录中的 `Cleanup-Offline.cmd` 完成会话清理。若记录丢失或仍有已知残留，请用“备份并清理”或 `Recover-Cleanup.cmd`。
 
 ## 哪些历史问题可以处理
 
@@ -10,12 +10,12 @@
 
 典型表现是启动时报 `Existing loader conflict: dwmapi.dll`、`ue4ss` 或 `steam_appid.txt`；旧清理命令提示 `No active candidate session`，但游戏目录仍有这些项目。旧清理命令也可能因为 `ue4ss` 已删除、归属标记不存在而无法清掉剩余 DLL。
 
-新版清理核心支持部分文件已删除后的重复执行；无记录但仍有残留时会明确报告未清理；启动器在复制 DLL 前记录部署意图；存档检查和分析失败不再阻止清理完成状态归档。**已下载的旧 ZIP 不会自动更新**，处理既有残留请使用此独立工具。
+恢复工具支持部分文件已删除后的重复执行。
 
 ## 操作步骤
 
 1. 正常退出游戏，关闭旧启动控制台。清理工具会拒绝在 AC8 运行时工作。
-2. 将清理工具 ZIP 完整解压到游戏目录之外，例如 `D:\Mods\AC8-Cleanup`。不要直接在 ZIP 中运行。
+2. 确认已将完整便携 ZIP 解压到游戏目录之外。
 3. 双击 `Recover-Cleanup.cmd`。
 4. 粘贴 Steam → 游戏 → 管理 → 浏览本地文件打开的**游戏根目录**。该目录下应有 `Game\Binaries\Win64\AceCombat8.exe`；不要输入 `Win64` 或整合包目录。
 5. 核对显示的路径。只有确认残留来自 AC8 Integrated 时，输入大写 `RECOVER` 回车。如果安装过其他 UE4SS Mod 或不清楚来源，取消并先检查归属。

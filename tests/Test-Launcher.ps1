@@ -15,7 +15,7 @@ Assert-True ($text -match 'requestedExecutionLevel\s+level="asInvoker"') 'must n
 Assert-True ($text -notmatch '(?i)[a-z]:[\\/]+users[\\/]') 'build-machine path in the program'
 $version=(Get-Content -LiteralPath (Join-Path $repo 'version.json') -Raw | ConvertFrom-Json).version
 $info=(Get-Item -LiteralPath $exe).VersionInfo
-Assert-True ($info.ProductName -eq 'AC8 Integrated' -and $info.FileDescription -eq 'AC8 Integrated' -and $info.FileVersion -eq ($version -replace '-.*$','') -and $info.CompanyName -eq 'CreeperUX') ('version information: '+$info.FileVersion)
+Assert-True ($info.ProductName -eq 'AC8 Integrated' -and $info.FileDescription -eq 'AC8 Integrated' -and $info.FileVersion -eq ($version -replace '-.*$','') -and $info.CompanyName -eq 'Tenryu0 / Community Maintained Edition' -and $info.ProductVersion -eq $version) ('version information: '+$info.FileVersion)
 Add-Type -AssemblyName System.Drawing
 $icon=[Drawing.Icon]::ExtractAssociatedIcon($exe);Assert-True ($icon.Width -ge 32) 'embedded icon';$icon.Dispose()
 $fixture=Join-Path $repo ('native/test-runtime/launcher-'+[guid]::NewGuid().ToString('N'))

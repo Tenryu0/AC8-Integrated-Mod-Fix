@@ -39,7 +39,8 @@ $steam=$found.SteamPath
 if(!$steam){$steam=(Read-Host '未自动找到 Steam，请粘贴 steam.exe 的完整路径').Trim().Trim('"')}
 if(!$steam -or !(Test-Path -LiteralPath $steam -PathType Leaf) -or [IO.Path]::GetFileName($steam) -ine 'steam.exe'){Stop-AC8Problem 'STEAM_PATH' '未找到有效的 steam.exe。' '请填写 Steam 程序文件路径，不是 steamapps 游戏库目录。'}
 $steam=[IO.Path]::GetFullPath($steam)
-$option=Save-AC8SetupSettings $root $gameRoot $steam
+$features=& (Join-Path $root 'Choose-Features.ps1') -SelectOnly
+$option=Save-AC8SetupSettings $root $gameRoot $steam $features
 Write-Host '设置已保存。请将以下整行粘贴到 Steam → AC8 → 属性 → 通用 → 启动选项：'
 Write-Host $option
 Write-Host '然后从 Steam 或 Start.cmd 启动。发生云存档冲突时，请选择要保留的进度。'

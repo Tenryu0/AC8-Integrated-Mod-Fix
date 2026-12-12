@@ -9,7 +9,7 @@ $payload=Join-Path $root 'payload'
 & (Join-Path $root 'Check-Package.ps1') -PackageRoot $root
 $metadata=Join-Path $root 'package-info.json'
 $originalInfo=Get-Content -LiteralPath $metadata -Raw
-@{release_channel='unofficial-portable';native_sha256=('0'*64)} | ConvertTo-Json | Set-Content -LiteralPath $metadata
+@{release_channel='community-portable';native_sha256=('0'*64)} | ConvertTo-Json | Set-Content -LiteralPath $metadata
 $caught=$false;try{& (Join-Path $root 'Check-Package.ps1') -PackageRoot $root}catch{if($_ -notmatch 'Native MouseAim DLL'){throw};$caught=$true}
 if(!$caught){throw 'Native digest mismatch was accepted'}
 Set-Content -LiteralPath $metadata -Value $originalInfo

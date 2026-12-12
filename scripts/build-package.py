@@ -25,16 +25,26 @@ def sha(path):
 
 def portable_ignores(directory, names):
     relative = Path(directory).relative_to(REPO / 'package-template').as_posix()
-    if relative == '.':
-        return {
-            'Choose-Features.cmd', 'Choose-Features.ps1',
-            'ExtraMods-Settings.ps1', 'ExtraMods-GUI.ps1', 'ExtraMods-GUI.xaml', 'ue4ss-mods',
-        }
+    if relative == 'ue4ss-mods':
+        return set(names) - {'README.txt'}
     if relative == 'app':
         return set(names) - {'AC8.ico'}
-    if relative == 'payload/Game/Binaries/Win64/ue4ss/Mods':
-        return {'AC8SourceInit'}
     return set()
+
+
+def player_files():
+    names = (REPO / 'scripts/portable-files.txt').read_text(encoding='utf-8').splitlines()
+    if len({name.casefold() for name in names}) != len(names):
+        raise ValueError('玩家包白名单含重复路径')
+    for name in names:
+        path = PureWindowsPath(name)
+        if (not name or path.drive or path.root or '..' in path.parts or path.as_posix() != name
+                or name.lower().startswith(('tools/compatibility/', 'source/', 'native/', 'tests/', 'scripts/', 'app/host'))
+                or path.name.lower() in ('report.json', 'report.md', 'scan.bat', 'release.bat', 'release.ps1')
+                or (path.suffix.lower() == '.exe' and name != 'AC8 Integrated.exe')
+                or (name.startswith('ue4ss-mods/') and name != 'ue4ss-mods/README.txt')):
+            raise ValueError(f'禁止加入玩家包的路径 {name}')
+    return set(names)
 
 
 def verify_native_dll(path):
@@ -122,8 +132,10 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
             if script.read_bytes().startswith(b'\xef\xbb\xbf\xef\xbb\xbf'):
                 raise ValueError(f'Duplicate UTF-8 BOM: {script.name}')
         gate = staged / 'validation-status.json'
-        if not gate.is_file() or json.loads(gate.read_text(encoding='utf-8'))['deploymentAllowed'] is not True:
-            raise ValueError('Missing or disabled distribution gate')
+        validation = json.loads(gate.read_text(encoding='utf-8'))
+        if (validation.get('deploymentAllowed') is not True or validation.get('nativeControllerVersion') != version['version']
+                or validation.get('gameBuild') != version['game_build']):
+            raise ValueError('Missing, disabled or mismatched distribution gate')
 
         payload = staged / 'payload'
         pinned_files = {}
@@ -144,15 +156,23 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
         dll = payload / MODULE_PATH
         shutil.copy2(native_dll, dll)
         shutil.copy2(launcher_exe, staged / 'AC8 Integrated.exe')
-        for name in ('tools', 'models', 'licenses', 'docs'):
-            shutil.copytree(REPO / name, staged / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        if player_only:
+            # Do not even stage development tools, reports or unlisted files from the documentation tree.
+            expected = player_files()
+            for name in sorted(expected):
+                if name.startswith(('tools/', 'models/', 'licenses/', 'docs/')):
+                    target = staged / name
+                    target.parent.mkdir(exist_ok=True, parents=True)
+                    shutil.copy2(REPO / name, target)
+        else:
+            for name in ('tools', 'models', 'licenses', 'docs'):
+                shutil.copytree(REPO / name, staged / name, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         for name in ('README.md', 'README.en.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md'):
             shutil.copy2(REPO / name, staged / name)
         native_digest = sha(dll)
         if player_only:
             if not external_runtime:
                 raise ValueError('玩家包必须使用外部运行库')
-            expected = set((REPO / 'scripts/portable-files.txt').read_text(encoding='utf-8').splitlines())
             for path in staged.rglob('*'):
                 if path.is_file() and path not in runtime_targets and path.relative_to(staged).as_posix() not in expected:
                     path.unlink()
@@ -191,7 +211,7 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
         if player_only:
             with zipfile.ZipFile(staged_archive) as package:
                 required = {f'{output.name}/{name}' for name in expected}
-                if set(package.namelist()) != required:
+                if len(package.namelist()) != len(required) or set(package.namelist()) != required:
                     raise ValueError(f'玩家包文件清单不符: {required ^ set(package.namelist())}')
         digest = sha(staged_archive)
         staged.rename(output)

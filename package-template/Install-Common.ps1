@@ -30,13 +30,17 @@ function Get-AC8GameBuild([string]$Exe) {
  if(!(Test-Path -LiteralPath $Exe -PathType Leaf)){return $null}
  return $builds[[string](Get-AC8FileHash -LiteralPath $Exe).Hash]
 }
-function Save-AC8SetupSettings([string]$Root,[string]$GameRoot,[string]$Steam){
+function Save-AC8SetupSettings([string]$Root,[string]$GameRoot,[string]$Steam,$Features=$null){
+ if(!$Features){
+  . (Join-Path $Root 'Feature-Settings.ps1')
+  $Features=Read-FeatureSettings (Join-Path (Get-AC8DataRoot $Root) 'features.ini')
+ }
  $option='"'+(Get-AC8SteamEntry $Root)+'" %command%'
  $data=Get-AC8DataRoot $Root
  $values=[ordered]@{
   'game-path.txt'=$GameRoot
   'steam-path.txt'=$Steam
-  'features.ini'='missile_mode=none'
+  'features.ini'=$Features.Lines
   'Steam-Launch-Option.txt'=$option
  }
  $original=@{};$temporary=@{}
@@ -118,7 +122,9 @@ function Get-AC8ConsoleBanner([string]$PackageRoot,$Validation) {
  $info=$null
  try{$info=Get-Content -LiteralPath (Join-Path $PackageRoot 'package-info.json') -Raw -Encoding UTF8|ConvertFrom-Json}catch{$info=$null}
  $version=if($info -and $info.native_controller_version){[string]$info.native_controller_version}elseif($info -and $info.version){[string]$info.version}else{'(unknown version)'}
- $candidate=($null -ne $Validation) -and ($Validation.candidateOnly -eq $true)
+ $community=$info -and $info.release_channel -eq 'community-portable'
+ $candidate=(!$community) -and ($null -ne $Validation) -and ($Validation.candidateOnly -eq $true)
+ if($community){$version+=' - Community Maintained Edition'}
  $title='AC8 Integrated Mod '+$version+$(if($candidate){' [local candidate]'}else{''})+' - F4 PEACE/WAR flight control. Offline single-player only. Keep this console open.'
  $keys='Mouse Aim: select Expert controls. F4 PEACE/WAR; F8 instructor; F9 recenter; F3 camera; F7 HUD, Alt+F7 gun cross; F10 reload settings; free-look/zoom keys from Keybindings.ini.'
  $ready=if($candidate){'Local candidate build, not a published release. Event recording is automatic.'}else{'Event recording is automatic; logs are archived when the game exits.'}
@@ -149,6 +155,9 @@ function Get-AC8ReadinessDiagnosis([string]$LogPath,$Features,[string[]]$Missing
   return $hint
  }
  if($Features.MissileEnhancement){
+  if($Features.Options -contains 'visuals' -and $text -match '\[AC8MSLVisual\] (LOAD|START|PREPARE)_FAILED'){
+   return 'MSL 外观模块准备失败，请保留 UE4SS.log。可以先取消勾选外观，再重新启动游戏。'
+  }
   if($text -notmatch '\[AC8SourceInit\]'){return '鼠标飞控已加载，导弹模块没有加载。请保留 UE4SS.log 并反馈；可以先改用“仅鼠标飞控”。'}
   return '鼠标飞控已加载，导弹模块仍在等待游戏数据（通常进入主菜单后完成）。可以继续游戏，结果会写入日志。'
  }

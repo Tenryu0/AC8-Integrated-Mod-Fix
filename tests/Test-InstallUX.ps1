@@ -34,7 +34,7 @@ $null=Set-AC8PortableFixtureMetadata $package
 $fakeSteam=Join-Path $root 'steam.exe';Set-Content -LiteralPath $fakeSteam -Value 'fixture'
 & {
  $global:AC8UXAnswers=New-Object 'System.Collections.Generic.Queue[string]'
- foreach($answer in @((Join-Path $root 'missing'),$w64)){$global:AC8UXAnswers.Enqueue($answer)}
+ foreach($answer in @((Join-Path $root 'missing'),$w64,'')){$global:AC8UXAnswers.Enqueue($answer)}
  function Read-Host {param($Prompt) if(!$global:AC8UXAnswers.Count){throw 'Unexpected prompt'};return $global:AC8UXAnswers.Dequeue()}
  function Get-Process {param($Name,$ErrorAction) if($Name -eq 'steam'){return [pscustomobject]@{Path=$fakeSteam}}}
  function Get-ItemProperty {throw 'No registry access in fixture'}

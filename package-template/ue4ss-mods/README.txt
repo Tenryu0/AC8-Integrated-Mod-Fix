@@ -1,10 +1,12 @@
-﻿附加 UE4SS Mod（2.5 起）
+﻿附加 UE4SS Mod（默认关闭）
+
+检查所有文件来源后，勾选“加载附加 Mod”并保存。
 
 把其他基于 UE4SS 的 Mod 文件夹整个放到这里，例如：
   ue4ss-mods\SomeMod\Scripts\main.lua   （Lua Mod）
   ue4ss-mods\SomeMod\dlls\main.dll      （C++ Mod）
 
-每次启动时，这些 Mod 会和本整合包的 UE4SS 一起部署到游戏目录并启用；退出后随本包一起从游戏目录移走，
+开启后，每次启动时这些 Mod 会和本整合包的 UE4SS 一起部署到游戏目录并启用；退出后随本包一起从游戏目录移走，
 这里的原件保留不动。推荐在启动器“维护与恢复”→“附加 Mod”中添加（zip 或文件夹，可拖放）、启用／停用和删除，
 窗口会显示下次启动会加载哪些 Mod。
 

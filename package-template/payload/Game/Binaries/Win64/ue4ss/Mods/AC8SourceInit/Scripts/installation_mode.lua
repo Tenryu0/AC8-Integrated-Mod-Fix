@@ -1,2 +1,2 @@
--- Replaced in the staged copy according to features.ini.
-return 'full'
+-- Only the transient copy receives an explicit, validated selection.
+return 'none'

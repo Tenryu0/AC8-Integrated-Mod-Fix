@@ -1,6 +1,6 @@
-# 第二赛季便携版安装、诊断与卸载
+# 社区独立维护版安装、诊断与卸载
 
-适用于 **AC8 Integrated Mod v2.5.3-26581806-unofficial-r2**。使用 Windows x64 与 Steam，仅限离线单人战役。
+适用于 **AC8 Integrated Mod v2.5.4.1**。使用 Windows x64 与 Steam Build 26581806，保留 Build 26002268 和 25201480 的识别。仅限离线单人战役。
 
 ## 安装
 
@@ -11,11 +11,53 @@
 5. 点击“保存设置”，把界面给出的一整行启动选项粘贴到 Steam → AC8 → 属性 → 通用 → 启动选项。移动便携目录后，重新保存并替换这一行。
 6. Steam 打开时，从 Steam 游戏页或包内 `Start.cmd` 启动离线单人战役。退出游戏后等待控制台清理完成。
 
-Windows 自带的 Windows PowerShell 5.1 用于启动器。若提示缺少 `VCRUNTIME140` 或 `MSVCP140`，可运行包内 `redist\VC_redist.x64.exe`（如有），或从微软安装 VC++ x64 运行时。普通游玩无需 Python 或编译工具。 [微软官方下载](https://aka.ms/vs/17/release/vc_redist.x64.exe)
+Windows 自带的 Windows PowerShell 5.1 用于启动器。若提示缺少 `VCRUNTIME140` 或 `MSVCP140`，从微软安装 VC++ x64 运行时。普通游玩无需 Python 或编译工具。 [微软官方下载](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 
 若首次下载失败，可从 RE-UE4SS 官方下载与包内 `runtime-dependencies.json` 一致的固定版本 ZIP，再在便携目录中运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Prepare-Runtime.ps1 -ArchivePath "C:\实际路径\UE4SS.zip"`。 [RE-UE4SS 官方固定版本](https://github.com/UE4SS-RE/RE-UE4SS/releases/download/experimental/UE4SS_v3.0.1-1152-ge3ba1016.zip)
 
 Mod 会先备份存档，随后将加载器和飞控临时部署到游戏目录，退出后按会话记录清理。调试日志和存档备份保存在包内 `sessions`。便携包从自身载荷部署，文件完整性检查失败时应重新解压同一版本的完整 ZIP。
+
+## 选择功能
+
+退出游戏并等待清理完成。打开启动器，点击预设或勾选分项，再点击“保存设置”。也可以运行 `Choose-Features.cmd`。回车保留原选择，Q 取消。仅更改功能时沿用现有 Steam 启动选项。
+
+| 预设 | 菜单 | `missile_mode` | 效果 |
+| --- | --- | --- | --- |
+| 仅鼠标飞控（默认） | 3 | `none` | 不部署导弹模块 |
+| 仅比例制导 | 1 | `guidance` | 只启用原版比例制导，保留其余游戏参数和外观 |
+| 完整强化 | 2 | `full` | 使用原版完整配置和 MSL 外观规则 |
+| 自定义 | 4 | `custom` | 任意组合下列分项，菜单中用逗号分隔编号 |
+
+| 启动器 | Option | INI |
+| --- | --- | --- |
+| 比例制导 | Guidance | `guidance` |
+| 速度与加速 | Speed and acceleration | `speed` |
+| 追踪与转向 | Tracking and turning | `handling` |
+| 持续时间 | Lifetime | `lifetime` |
+| 锁定范围与类型 | Lock range and type | `lock` |
+| 选目标辅助 | Selection assist | `assist` |
+| 云层影响 | Cloud effects | `cloud` |
+| 直接伤害 | Direct damage | `damage` |
+| 待发与齐射 | Ready count and salvo | `salvo` |
+| 近炸设置 | Proximity effects | `proximity` |
+| 范围效果 | Area effects | `blast` |
+| MSL 外观 | MSL appearance | `visuals` |
+
+`features.ini` 默认所有增强和附加 Mod 加载均关闭。下面的例子仅开启比例制导和 MSL 外观。每项沿用原版 v2.5.3 的固定值。只在自定义模式写入 `missile_options`，不要混用预设、重复分项或同时保留旧键 `missile_enhancement`。旧键 0 / 1 分别按仅飞控和完整强化读取。
+
+```ini
+missile_mode=custom
+missile_options=guidance,visuals
+extra_mods=0
+```
+
+通过[附加 Mod](EXTRA-MODS.md)导入可信 ZIP 或文件夹，确认列表后勾选“加载附加 Mod”并保存，或在菜单用 5 切换后选择模式。对应 `extra_mods=1`。取消勾选即可暂停加载全部附加 Mod，文件仍在本地。切换内置预设不会改变这个独立开关。
+
+## 飞控与视角
+
+游戏内选择专家操纵和第三人称。用 F4 切换 WAR / PEACE，F2 切换[头瞄](HELMET-SELECTION.md)，F3 切换[机位](CAMERA-CONTEXT.md)，按住 C 自由观察。F1 显示设置，F7 控制 HUD，Alt+F7 控制机头参考准星。F8 只切换鼠标飞控。F9 回中，F10 重读当次运行副本。
+
+根目录 `MouseAim-Settings.ini` 保存灵敏度（默认 0.10）、机位、HUD 和飞控档位。持久修改请先退出游戏。启动器可保存[自定义键位](CUSTOM-KEYBINDINGS.md)和飞行记录开关，后者默认关，开启后约 10–15 MB/分钟。详见[游戏内设置](IN-GAME-SETTINGS.md)。
 
 ## 停用与卸载
 
@@ -26,7 +68,7 @@ Mod 会先备份存档，随后将加载器和飞控临时部署到游戏目录�
 
 如果只是临时停用，可保留 Steam 启动选项。停用状态下桥接器检查完残留后执行 Steam 提供的原版命令。再次启用请使用 `Enable-Mod.cmd`。F8 只控制当前游戏中的鼠标飞控。
 
-## 实机检查和日志
+## 诊断日志
 
 进入离线任务后，先确认鼠标指向、滚转/偏航键和松键后的鼠标接管。再测试 C 自由观察、F2 头瞄选目标和 F3 切换视角。用暂停、过场、检查点重生和返回机库测试恢复。游戏退出后，在包内最新的 `sessions\<会话>\` 查看日志。
 
@@ -38,6 +80,8 @@ Mod 会先备份存档，随后将加载器和飞控临时部署到游戏目录�
 
 | 看到的日志 | 排查方向 |
 | --- | --- |
+| `SOURCE_FAILED` | 导弹模块遇到数据不匹配或写入失败。改用仅飞控，保留 `UE4SS.log` 对应行，核对 Build 与附加 Mod。 |
+| `[AC8MSLVisual]` | 对照外观加载日志。只有匹配规则的本机组件会替换外观。 |
 | `GAME_BUILD` / `Game build mismatch` | 核对 Steam Build ID 及实际启动的 EXE 路径。可在 PowerShell 用 `Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\实际路径\AceCombat8.exe'` 核对。 |
 | `Payload hash verification failed` 或本地包校验失败 | 重新解压完整便携 ZIP 到新目录并更新 Steam 启动选项。 |
 | `HMD ready` | F2 的原生钩子已注册。进任务验证候选目标、C 自由观察和关闭 F2 后的选择恢复。 |

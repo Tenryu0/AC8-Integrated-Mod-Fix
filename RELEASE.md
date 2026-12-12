@@ -22,33 +22,33 @@ python -B tests/test_release.py
 
 ## 推荐流程
 
-以下以 r3 为例。版本可带一个前缀 v，格式为三段数字和可选后缀。
+社区维护版使用四段数字，可带 v 前缀，例如 2.5.4.1。每段范围 0–65534。保留三段式和带后缀的历史版本解析。Steam Build ID 单独维护。
 
 ```powershell
 # 1. 仅展示计划，不下载、写文件、编译或上传
-.\release.ps1 -Version 2.5.3-26581806-unofficial-r3 -DryRun
+.\release.ps1 -Version 2.5.4.1 -DryRun
 
 # 2. 同步本地版本并构建
-.\release.ps1 -Version 2.5.3-26581806-unofficial-r3
+.\release.ps1 -Version 2.5.4.1
 
 # 3. 复查变更和输出
 git status --short
 git diff
 ```
 
-指定新版本会修改版本文件、便携验证状态、玩家说明、中英文 README、安装与开发文档、便携测试的预期版本及 portable.yml 中的标签和文件名。启动器通过原有 assembly-info.py 读取版本。游戏 Build、支持的哈希、验收状态、历史发布记录和控制器算法版本不变。构建失败后已同步的版本保留，修正问题后运行 `.\release.ps1` 即可重试。
+指定新版本会修改版本文件、便携验证状态、玩家说明、中英文 README、安装与开发文档、原生飞控日志中的版本和便携测试的预期版本。启动器由 assembly-info.py 保留第四段版本号。便携工作流直接读取 version.json。游戏 Build、支持的哈希、验收状态、历史发布记录和控制器算法版本不变。构建失败后已同步的版本保留，修正问题后运行 `.\release.ps1` 即可重试。
 
-准备 UTF-8 Markdown 发布说明，核对游戏实测状态和安装提示。相对路径以仓库根目录为准。自行审核、提交并推送修改，确保本地 main 与 origin/main 位于同一提交。遵守 AGENTS.md 的署名约定。
+每次开发同步撰写双语发布说明 `docs/RELEASE-v<版本>.md`，例如 [v2.5.4.1](docs/RELEASE-v2.5.4.1.md)。首行使用包含完整标签的 Markdown 一级标题，下面提供中英文正文。发布时自动定位该文件，缺失、空白或标题版本不符时停止。需要指定其他 Markdown 时可传 `-Notes`，仍需保留对应版本文件，指定的说明也必须匹配。相对路径以仓库根目录为准。自行审核、提交并推送修改，确保本地 main 与 origin/main 位于同一提交。遵守 AGENTS.md 的署名约定。
 
 ```powershell
 # 4. 只读检查发布条件，需要联网
-.\release.ps1 -Publish -DryRun -Notes .\docs\RELEASE-v2.5.3-26581806-unofficial-r3.md
+.\release.ps1 -Publish -DryRun
 
 # 5. 重新构建、测试，显示摘要并等待确认
-.\release.ps1 -Publish -Notes .\docs\RELEASE-v2.5.3-26581806-unofficial-r3.md
+.\release.ps1 -Publish
 ```
 
-发布前检查 origin 读写地址、分支、工作区（含未跟踪文件）、远端提交、本地及远程标签、GitHub 权限和已有 Release（含可见草稿）。发布模式要求版本已同步。输入摘要中完整的标签才会继续。确认后再次核对提交、说明和附件，创建本地标签、单独推送该标签，并按 r1、r2 惯例创建 **GitHub Pre-release**。只上传 ZIP 和 .zip.sha256，随后检查远程附件摘要。不会覆盖、编辑或删除已有 Release。推送标签可能触发现有 Actions 构建，无需再手动启用工作流的 publish_release。
+发布前检查 origin 读写地址、分支、工作区（含未跟踪文件）、远端提交、本地及远程标签、GitHub 权限和已有 Release（含可见草稿）。发布模式要求版本已同步。终端展示标题、说明全文、提交、待上传文件和 SHA256。输入完整标签才会继续。确认后再次核对提交、说明和附件，创建本地标签、单独推送该标签，无后缀四段版创建 **GitHub 正式版**，三段或带后缀的版本沿用预发布模式。只上传 ZIP 和 .zip.sha256，随后检查远程附件摘要。不会覆盖、编辑或删除已有 Release。GitHub Actions 的 portable.yml 仅供手动构建和核验，不会因标签推送重复打包。发布操作统一由本地入口在人工确认后执行。
 
 ## 包内容与验证
 
@@ -57,7 +57,7 @@ git diff
 - 下载 runtime-dependencies.json 指定的官方 UE4SS ZIP，核对压缩包及两个 DLL 的 SHA256。构建不需要访问玩家的游戏目录。
 - 执行源码和本地化检查、native/test.cmd、DLL 加载与导入导出检查、启动器编译、PowerShell 与 Lua 集成测试。任一阶段失败即停止。
 - 复用 scripts/build-package.py 的外部运行库模式，按 scripts/portable-files.txt 限定玩家文件。校验包内清单、ZIP 内容、安装部署和清理流程。增删运行文件时同步审查该清单。开发入口、发布说明工具、缓存和调试文件不随包分发。
-- 基准是 2026-12-11 的 v2.5.3-26581806-unofficial-r2 预发布。原包 326 项，新入口去掉 source/ 下 150 项、docs/SOURCE-SNAPSHOT.json 及 tools/check-localization.py，重新生成 FILES.sha256。玩家使用的 Lua、PowerShell 和分析脚本仍需保留。ZIP 时间戳、重编译产物及版本变化都会影响哈希。
+- 保留内置 Lua、三个预设、自定义分项、附加 Mod 管理和玩家可选日志分析。仅打包 `ue4ss-mods/README.txt`，不携带任何附加 Mod。自动化入口、扫描器及内部文档不属于白名单。
 - 安装步骤保持不变。解压后运行 Prepare-Runtime.cmd，再运行 AC8 Integrated.exe 或 Setup.cmd。两份上游 DLL 仍由玩家首次准备时下载。游戏内验证需要独立进行。
 
 ## 异常处理
@@ -162,4 +162,4 @@ git status --short
 Write-Host "验收通过，共 $($actual.Count) 个文件，解压位置 $root"
 ```
 
-预期 r2 玩家包为 174 项。解压目录供复查，验证结束后可自行清理。若要检查首次安装，先完成上述原始文件校验，再在临时解压目录运行 Prepare-Runtime.cmd 和 Check-Package.ps1。准备运行库会新增两个 DLL。
+预期条目数由当前 `scripts/portable-files.txt` 决定。解压目录供复查，验证结束后可自行清理。若要检查首次安装，先完成上述原始文件校验，再在临时解压目录运行 Prepare-Runtime.cmd 和 Check-Package.ps1。准备运行库会新增两个 DLL。

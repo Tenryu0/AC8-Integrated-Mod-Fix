@@ -1,3 +1,8 @@
+## 2.5.4.1 — Community Maintained Edition
+
+- 社区独立维护版支持 Steam Build 26581806。恢复原版三种预设和附加 Mod 管理，新增 12 个独立分项。默认仅飞控，附加 Mod 需单独启用。修正便携启动器覆盖选择的问题。
+- Community maintenance for Steam Build 26581806. Restores the three upstream presets and add-on manager, adds 12 independent switches, and fixes the portable launcher overriding saved selections. Mouse flight only by default. Add-ons require explicit opt-in.
+
 ## 2.5.3-26581806-unofficial-r2
 
 - 自动定位跳过失效盘符、历史路径和无效 Steam 库，继续扫描其余候选项。跳过原因记录在 diagnostics。

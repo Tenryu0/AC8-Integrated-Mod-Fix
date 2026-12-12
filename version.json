@@ -1,10 +1,11 @@
 {
-  "version": "2.5.3-26581806-unofficial-r2",
-  "status": "unofficial",
+  "version": "2.5.4.1",
+  "status": "community-maintained",
+  "edition": "Community Maintained Edition",
   "game_build": "26581806",
   "game_sha256": "388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F",
   "steam_app_id": 2288340,
-  "native_controller_version": "2.5.3-26581806-unofficial-r2 (WAR 13.8)",
+  "native_controller_version": "2.5.4.1 (WAR 13.8)",
   "functional_baseline": "2.4.2",
   "release_approved": false,
   "control_modes": {
@@ -22,5 +23,5 @@
     "26002268": "3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2",
     "25201480": "51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F"
   },
-  "release_channel": "unofficial-portable"
+  "release_channel": "community-portable"
 }

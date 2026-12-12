@@ -37,7 +37,7 @@ if(!(Test-Path Function:\Get-AC8FileHash)){
 function Assert-AC8PortableLayout([string]$PackageRoot){
  foreach($name in @('app-version.json','Host.ps1')){
   if(Test-Path -LiteralPath (Join-Path $PackageRoot $name)){
-   $failure=New-Object InvalidOperationException('检测到上游安装版文件。请把非官方便携 ZIP 解压到新的目录。')
+   $failure=New-Object InvalidOperationException('检测到上游安装版文件。请把社区独立维护版便携 ZIP 解压到新的目录。')
    $failure.Data['AC8Code']='APP_LAYOUT'
    throw $failure
   }

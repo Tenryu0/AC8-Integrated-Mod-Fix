@@ -62,11 +62,21 @@ foreach($legacy in @('full','guidance','none')){
  }
  if((Get-AC8GuiSavedPath $package 'game-path.txt') -ne $game){throw 'GUI game path not persisted'}
 }
-Pass 'GUI save normalizes old installation choices to mouse-only'
+Pass 'explicit mouse-only selection clears earlier presets'
+foreach($mode in 'full','guidance','none'){
+ $saved=Invoke-AC8GuiAction Save $package $game $steam $mode
+ if(!$saved.Success -or (Read-FeatureSettings (Join-Path $package 'features.ini')).MissileMode -ne $mode){throw 'GUI preset round trip failed'}
+}
+$result=Invoke-AC8GuiAction Save $package $game $steam custom -MissileOptions @('damage','speed') -ExtraModsEnabled $true
+$custom=Read-FeatureSettings (Join-Path $package 'features.ini')
+if(!$result.Success -or ($custom.Options -join ',') -ne 'speed,damage' -or !$custom.ExtraModsEnabled -or $custom.ExpectedFields -ne 51){throw 'GUI custom selection failed'}
+Expect-Code {Invoke-AC8GuiAction Start $package $game $steam custom -MissileOptions @('speed','damage')} 'UNSAVED'
+Expect-Code {Invoke-AC8GuiAction Start $package $game $steam none -ExtraModsEnabled $true} 'UNSAVED'
+Pass 'GUI selection and extra-mod opt-in round trip, unsaved changes refused'
 $beforeConfig=Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw
-$caught=$false;try{Invoke-AC8GuiAction Save $package $game $steam 'full'}catch{$caught=$true}
-if(!$caught -or (Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw) -ne $beforeConfig){throw 'Legacy missile mode mutated configuration'}
-Pass 'legacy missile mode refused before configuration mutation'
+$caught=$false;try{Invoke-AC8GuiAction Save $package $game $steam 'invalid'}catch{if($_.FullyQualifiedErrorId -ne 'ParameterArgumentValidationError,Invoke-AC8GuiAction' -or $_.Exception.ParameterName -ne 'MissileMode'){throw};$caught=$true}
+if(!$caught -or (Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw) -ne $beforeConfig){throw 'Invalid missile mode mutated configuration'}
+Pass 'invalid missile mode refused before configuration mutation'
 & {function Get-Process {param($Name,$ErrorAction) return [pscustomobject]@{Id=123}};Expect-Code {Invoke-AC8GuiAction Save $package $game $steam 'none'} 'GAME_RUNNING'}
 Pass 'running game blocks configuration mutation'
 # Force partial settings replacement to fail; even originally-empty files must be restored byte-for-byte.

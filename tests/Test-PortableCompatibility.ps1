@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$PackageRoot,[string]$RuntimeArchive)
 $ErrorActionPreference='Stop'
 
-$releaseVersion='2.5.3-26581806-unofficial-r2'
+$releaseVersion='2.5.4.1'
 $gameDigests=[ordered]@{
  '25201480'='51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F'
  '26002268'='3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2'
@@ -27,9 +27,11 @@ function Assert-PristineGame {
 # Validate the pristine distributable before preparing external runtime or adding settings.
 $metadataPath=Join-Path $source 'package-info.json'
 $metadata=Get-Content -LiteralPath $metadataPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if($metadata.version -ne $releaseVersion -or $metadata.release_channel -ne 'unofficial-portable' -or
+$gate=Get-Content -LiteralPath (Join-Path $source 'validation-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if($gate.nativeControllerVersion -ne $releaseVersion -or $gate.gameBuild -ne $metadata.game_build -or
+   $metadata.edition -ne 'Community Maintained Edition' -or $metadata.version -ne $releaseVersion -or $metadata.release_channel -ne 'community-portable' -or
    $metadata.game_build -ne '26581806' -or $metadata.game_sha256 -ne $gameDigests['26581806'] -or $metadata.steam_app_id -ne 2288340){
- throw 'Packaged release identity does not match the unofficial target.'
+ throw 'Packaged release identity does not match the community target.'
 }
 foreach($build in $gameDigests.Keys){
  if($metadata.supported_game_builds.PSObject.Properties[$build].Value -ne $gameDigests[$build]){throw "Wrong digest for supported build $build."}
@@ -50,9 +52,17 @@ foreach($row in Get-Content -LiteralPath $checksumFile -Encoding UTF8){
 }
 $allFiles=@(Get-ChildItem -LiteralPath $source -Force -File -Recurse | Where-Object FullName -ne $checksumFile)
 if($listed.Count -ne $allFiles.Count){throw 'FILES.sha256 does not cover the complete pristine package.'}
-foreach($name in @('app/Host.ps1','app/App-Core.ps1','app/Install-App.ps1','app/update-key.xml','Host.ps1','app-version.json','ue4ss-mods','ExtraMods-Settings.ps1','ExtraMods-GUI.ps1','Choose-Features.cmd','payload/Game/Binaries/Win64/ue4ss/Mods/AC8SourceInit')){
+foreach($name in @('app/Host.ps1','app/App-Core.ps1','app/Install-App.ps1','app/update-key.xml','Host.ps1','app-version.json','source','native','tests','scripts','release.ps1','release.bat','tools/compatibility','scan.bat','PORTING.md','RELEASE.md')){
  if(Test-Path -LiteralPath (Join-Path $source $name)){throw "Unexpected optional or installed-app path $name."}
 }
+foreach($name in 'ExtraMods-Settings.ps1','ExtraMods-GUI.ps1','ExtraMods-GUI.xaml','Choose-Features.ps1','Choose-Features.cmd','ue4ss-mods/README.txt','payload/Game/Binaries/Win64/ue4ss/Mods/AC8SourceInit/Scripts/main.lua'){
+ if(!$listed.Contains($name)){throw "Missing player feature: $name"}
+}
+if(@($allFiles | Where-Object {($_.Extension -ieq '.exe' -and $_.Name -ne 'AC8 Integrated.exe') -or $_.Name -in 'report.json','report.md'}).Count){throw 'Unexpected executable or report.'}
+if(@(Get-ChildItem -LiteralPath (Join-Path $source 'ue4ss-mods') -Force | Where-Object Name -ne 'README.txt').Count){throw 'Unexpected third-party add-on.'}
+. (Join-Path $source 'Feature-Settings.ps1')
+$defaults=Read-FeatureSettings (Join-Path $source 'features.ini')
+if($defaults.MissileEnhancement -or $defaults.ExtraModsEnabled){throw 'Optional features were enabled by default.'}
 Write-Host 'PASS complete package checksums, fresh native DLL, version metadata and portable-only contents'
 
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('ac8-portable-test-'+[guid]::NewGuid().ToString('N'))
@@ -144,7 +154,7 @@ try {
  function Invoke-WebRequest {$fixtureState.NetworkAttempts++;throw 'Fixture must not contact an update service.'}
  function Invoke-RestMethod {$fixtureState.NetworkAttempts++;throw 'Fixture must not contact an update service.'}
  . (Join-Path $package 'Gui-Core.ps1')
- function Read-Host {param($Prompt) return ('"'+$exe+'"')}
+ function Read-Host {param($Prompt) if($Prompt -like '选择模式*'){return ''};return ('"'+$exe+'"')}
  foreach($build in $gameDigests.Keys){
   $fixtureState.GameDigest=$gameDigests[$build]
   if((Get-AC8GameBuild $exe) -ne $build){throw "Supported build $build was rejected."}
@@ -209,7 +219,13 @@ try {
  . (Join-Path $package 'MouseAim-Settings.ps1')
  Set-MouseSettingValue $mouseOptions 'sensitivity' '0.16'
  (Get-Content -LiteralPath $keys -Raw -Encoding UTF8).Replace('yaw_left=Q','yaw_left=Z') | Set-Content -LiteralPath $keys -Encoding ASCII
- Set-Content -LiteralPath (Join-Path $package 'features.ini') -Value 'missile_mode=full' -Encoding ASCII
+ $featureFile=Join-Path $package 'features.ini'
+ $sourceSpec='payload/Game/Binaries/Win64/ue4ss/Mods/AC8SourceInit/Scripts/source_spec.lua'
+ $localSpec=Join-Path $package $sourceSpec
+ Add-Content -LiteralPath $localSpec -Value '-- changed fixture'
+ Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1') -CheckOnly} 'hash'
+ Copy-Item -LiteralPath (Join-Path $source $sourceSpec) -Destination $localSpec -Force
+ Assert-PristineGame
  $legacyMods=Join-Path $package 'ue4ss-mods/OldExtraMod/Scripts'
  New-Item -ItemType Directory -Path $legacyMods -Force | Out-Null
  [IO.File]::WriteAllText((Join-Path $legacyMods 'main.lua'),'-- Old add-on fixture.')
@@ -220,27 +236,47 @@ try {
   $mouseMod=Join-Path $installedRoot 'Mods/AC8MouseAim'
   if((Get-RealDigest (Join-Path $mouseMod 'Scripts/ac8_mouse_aim_010.dll')) -ne $dllDigest){throw 'Staged mod is not the verified new DLL.'}
   $modFolders=@(Get-ChildItem -LiteralPath (Join-Path $installedRoot 'Mods') -Directory | Where-Object Name -ne 'shared')
-  if($modFolders.Count -ne 1 -or $modFolders[0].Name -ne 'AC8MouseAim'){throw 'An unrelated mod was staged.'}
+  $actualNames=@($modFolders | ForEach-Object {$_.Name})
+  if(Compare-Object $case.Mods $actualNames){throw "Unexpected staged modules: $actualNames"}
+  if($case.Mode -ne 'none'){
+   $modePath=Join-Path $installedRoot 'Mods/AC8SourceInit/Scripts/installation_mode.lua'
+   if((Get-Content -LiteralPath $modePath -Raw).Trim() -cne "return '$($case.Selection)'"){throw 'Wrong staged feature selection'}
+   if((Get-RealDigest (Join-Path $installedRoot 'Mods/AC8SourceInit/Scripts/source_spec.lua')) -ne (Get-RealDigest $localSpec)){throw 'Source spec changed'}
+  }
   $config=Get-Content -LiteralPath (Join-Path $mouseMod 'config.ini') -Raw
   if($config -notmatch '(?m)^sensitivity=0\.16\r?$' -or $config -notmatch '(?m)^yaw_left=90\r?$' -or $config -notmatch '(?m)^control_mode=3\r?$'){
    throw 'Legacy mouse settings, custom yaw and WAR defaults were not applied.'
   }
-  Set-Content -LiteralPath (Join-Path $installedRoot 'UE4SS.log') -Value '[AC8MouseAim] Loaded. fixture only' -Encoding ASCII
+  $log=Join-Path $installedRoot 'UE4SS.log'
+  Set-Content -LiteralPath $log -Value '[AC8MouseAim] Loaded. fixture only' -Encoding ASCII
+  if($case.Mode -ne 'none'){Add-Content -LiteralPath $log -Value "[AC8SourceInit] SOURCE_APPLIED mode=$($case.Mode) reason=fixture verified=$($case.Fields)" -Encoding ASCII}
+  if($case.Mode -in 'full','custom'){Add-Content -LiteralPath $log -Value '[AC8MSLVisual] epoch=1 READY models=fixture' -Encoding ASCII}
   Set-Content -LiteralPath (Join-Path $mouseMod 'Scripts/mouse-aim-status.txt') -Value 'fixture only' -Encoding ASCII
   if($fixtureState.InterruptLaunch){throw 'FIXTURE_START_INTERRUPTED'}
   $process=[pscustomobject]@{Id=456;HasExited=$false}
   return $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {$this.HasExited=$true} -PassThru
  }
- & (Join-Path $package 'Launch-Offline.ps1')
- Assert-PristineGame
+ $cases=@(
+  @{Mode='none';Mods=@('AC8MouseAim')},
+  @{Mode='guidance';Selection='guidance';Fields=32;Mods=@('AC8MouseAim','AC8SourceInit')},
+  @{Mode='full';Selection='full';Fields=375;Mods=@('AC8MouseAim','AC8SourceInit')},
+  @{Mode='custom';Selection='custom:guidance,visuals';Fields=32;Mods=@('AC8MouseAim','AC8SourceInit','OldExtraMod')}
+ )
+ foreach($case in $cases){
+  $settings=@("missile_mode=$($case.Mode)")
+  if($case.Mode -eq 'custom'){$settings+=@('missile_options=guidance,visuals','extra_mods=1')}
+  Set-Content -LiteralPath $featureFile -Value $settings -Encoding ASCII
+  & (Join-Path $package 'Launch-Offline.ps1')
+  Assert-PristineGame
+ }
  $fixtureState.InterruptLaunch=$true
  Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1')} 'FIXTURE_START_INTERRUPTED'
  Assert-PristineGame
- if($fixtureState.LaunchAttempts -ne 2 -or $fixtureState.NetworkAttempts){throw 'Unexpected launch or network attempt.'}
+ if($fixtureState.LaunchAttempts -ne ($cases.Count+1) -or $fixtureState.NetworkAttempts){throw 'Unexpected launch or network attempt.'}
  $sessions=Join-Path $package 'sessions'
  if(@(Get-ChildItem -LiteralPath $sessions -Filter 'UE4SS.log' -File -Recurse).Count -lt 1 -or
     @(Get-ChildItem -LiteralPath $sessions -Filter 'mouse-aim-status.txt' -File -Recurse).Count -lt 1){throw 'Session logs were not archived.'}
- Write-Host 'PASS actual staging, settings applied, optional mods excluded, normal and interrupted cleanup, logs and saves'
+ Write-Host 'PASS actual staging, settings applied, optional mods gated, normal and interrupted cleanup, logs and saves'
 
  $modeScript=Join-Path $package 'Mod-Mode.ps1'
  $flag=Join-Path $package 'mod-disabled.flag'

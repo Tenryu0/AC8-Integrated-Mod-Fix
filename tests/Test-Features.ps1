@@ -5,6 +5,31 @@ $template=Join-Path $repo 'package-template'
 $tempRoot=Join-Path $repo ('native/test-runtime/features-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 $source=Join-Path $template 'payload/Game/Binaries/Win64/ue4ss'
+$defaults=Read-FeatureSettings (Join-Path $template 'features.ini')
+$empty=Read-FeatureSettings (Join-Path $tempRoot 'missing.ini')
+if($defaults.MissileEnhancement -or $defaults.ExtraModsEnabled -or $empty.MissileEnhancement -or $empty.ExtraModsEnabled){throw 'Defaults must be off'}
+$groups=Get-AC8FeatureGroups
+foreach($key in $groups.Keys){
+ $cfg=Join-Path $tempRoot "自定义 $key.ini"
+ Set-Content -LiteralPath $cfg -Value @('missile_mode=custom',"missile_options=$key",'extra_mods=0') -Encoding UTF8
+ $single=Read-FeatureSettings $cfg
+ if($single.ExpectedFields -ne $groups[$key].Fields -or ($single.Options -join ',') -ne $key){throw "Unexpected field set: $key"}
+ $dest=Join-Path $tempRoot "自定义 $key"
+ $null=New-Item -ItemType Directory -Path $dest
+ Install-SelectedUE4SS $source $dest $single
+ $staged=(Get-Content -LiteralPath (Join-Path $dest 'Mods/AC8SourceInit/Scripts/installation_mode.lua') -Raw).Trim()
+ $expected=if($key -eq 'guidance'){"return 'guidance'"}else{"return 'custom:$key'"}
+ if($staged -cne $expected){throw "Unexpected staging: $key"}
+ $mouse='Mods/AC8MouseAim/Scripts/main.lua'
+ if((Get-FileHash -LiteralPath (Join-Path $source $mouse)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $dest $mouse)).Hash){throw 'Custom staging changed MouseAim'}
+}
+foreach($bad in 'missile_mode=custom',"missile_mode=none`nmissile_options=guidance","missile_mode=custom`nmissile_options=speed,speed",
+ "missile_mode=custom`nmissile_options=speed,,assist","missile_mode=custom`nmissile_options=a'","missile_mode=custom`nmissile_options=invalid",
+ "extra_mods=1`nextra_mods=0",'extra_mods=yes','other=1'){
+ Set-Content -LiteralPath $cfg -Value $bad -Encoding UTF8
+ $caught=$false;try{$null=Read-FeatureSettings $cfg}catch{$caught=$true}
+ if(!$caught){throw "Invalid custom setting accepted: $bad"}
+}
 foreach($mode in @('none','guidance','full')){
  $cfg=Join-Path $tempRoot "features-$mode.ini";Set-Content -LiteralPath $cfg -Value "missile_mode=$mode" -Encoding ASCII
  $selection=Read-FeatureSettings $cfg
@@ -28,6 +53,19 @@ foreach($mode in @('none','guidance','full')){
  if($mode -eq 'guidance' -and '[AC8SourceInit] SOURCE_APPLIED mode=guidance verified=320' -match $pattern){throw 'Wrong guidance count accepted'}
  $caught=$false;try{Install-SelectedUE4SS $source $dest $selection}catch{$caught=$true};if(!$caught){throw 'Dirty staging accepted'}
 }
+$log=Join-Path $tempRoot 'UE4SS.log'
+$visual=New-AC8FeatureSelection custom @('visuals')
+Set-Content -LiteralPath $log -Value '[AC8SourceInit] SOURCE_APPLIED mode=custom reason=test verified=0' -Encoding ASCII
+if((Get-AC8FeatureReadiness $log $visual) -ne 'waiting'){throw 'Missing modules considered ready'}
+Add-Content -LiteralPath $log -Value '[AC8MouseAim] Loaded. test' -Encoding ASCII
+if((Get-AC8FeatureReadiness $log $visual) -ne 'waiting'){throw 'Visual-only mode accepted without visual readiness'}
+Add-Content -LiteralPath $log -Value '[AC8MSLVisual] epoch=1 READY models=test' -Encoding ASCII
+if((Get-AC8FeatureReadiness $log $visual) -ne 'ready'){throw 'Positive visual readiness ignored'}
+Add-Content -LiteralPath $log -Value '[AC8MSLVisual] PREPARE_FAILED test' -Encoding ASCII
+if((Get-AC8FeatureReadiness $log $visual) -ne 'failed'){throw 'Visual failure ignored'}
+Add-Content -LiteralPath $log -Value '[AC8SourceInit] SOURCE_FAILED reason=test' -Encoding ASCII
+if((Get-AC8FeatureReadiness $log (New-AC8FeatureSelection guidance)) -ne 'failed'){throw 'Source failure ignored'}
+if((Get-AC8FeatureReadiness $log $defaults) -ne 'ready'){throw 'Mouse-only readiness contaminated by unrelated lines'}
 foreach($flag in @(0,1)){
  $cfg=Join-Path $tempRoot 'legacy.ini';Set-Content $cfg "missile_enhancement=$flag"
  $parsed=Read-FeatureSettings $cfg;$expected=if($flag){'full'}else{'none'}
@@ -56,6 +94,14 @@ foreach($choice in @('1','2','3','')){
  $actual=Read-FeatureSettings (Join-Path $tempRoot 'features.ini')
  $expected=switch($choice){'1'{'guidance'} '2'{'full'} default{'none'}}
  if($actual.MissileMode -ne $expected){throw 'Interactive selector saved wrong mode'}
+}
+& {
+ $answers=[Collections.Generic.Queue[string]]::new()
+ foreach($answer in '5','4','12，1'){$answers.Enqueue($answer)}
+ function Read-Host {param($Prompt) return $answers.Dequeue()}
+ & (Join-Path $tempRoot 'Choose-Features.ps1')
+ $result=Read-FeatureSettings (Join-Path $tempRoot 'features.ini')
+ if($result.MissileMode -ne 'custom' -or ($result.Options -join ',') -ne 'guidance,visuals' -or !$result.ExtraModsEnabled){throw 'Custom menu round trip failed'}
 }
 $before=Get-Content (Join-Path $tempRoot 'features.ini') -Raw
 $global:AC8TestChoice='bad';$caught=$false;try{& (Join-Path $tempRoot 'Choose-Features.ps1')}catch{$caught=$true}

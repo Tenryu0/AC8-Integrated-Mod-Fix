@@ -25,6 +25,13 @@ jobs:
       - run: python -X utf8 tests/test_visuals.py
       - run: python -X utf8 tests/test_integration.py
       - run: python -X utf8 tests/test_missile_modes.py
+      - run: python -X utf8 tests/test_feature_groups.py
+      - run: python -B -X utf8 tests/test_release.py
+      - run: python -B -X utf8 scripts/release.py --dry-run
+      - name: Check versioned bilingual release notes
+        run: python -B -X utf8 -c "import json; from scripts import release; release.release_notes('v'+json.load(open('version.json'))['version'])"
+      - run: python -m pip install -r tools/compatibility/requirements.txt
+      - run: python -B -X utf8 -m unittest discover -s tests -p "test_compatibility*.py"
       - run: python -X utf8 tests/test_observation.py
       - run: python -X utf8 tests/test_view_context.py
       - run: .\tests\Test-Features.ps1

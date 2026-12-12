@@ -6,7 +6,7 @@ $root=(Get-Item -LiteralPath $PackageRoot).FullName
 Assert-AC8PortableLayout $root
 Assert-AC8NoLinks $root
 $info=Get-Content -LiteralPath (Join-Path $root 'package-info.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if($info.release_channel -ne 'unofficial-portable'){throw '请从非官方便携包运行此脚本。'}
+if($info.release_channel -ne 'community-portable'){throw '请从社区独立维护版便携包运行此脚本。'}
 
 $required=[ordered]@{
  'Game/Binaries/Win64/dwmapi.dll'='dwmapi.dll'

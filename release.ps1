@@ -19,8 +19,8 @@ try {
             '3' { $Publish = $true }
             default { throw '无效的模式' }
         }
-        $Version = Read-Host '版本号（回车使用 version.json）'
-        if ($Publish) { $Notes = (Read-Host '发布说明 Markdown 文件路径').Trim('"') }
+        $Version = Read-Host '版本号（四段数字，回车使用 version.json）'
+        if ($Publish) { Write-Host '将按版本自动读取 docs/RELEASE-v<版本>.md，确认前请核对全文。' }
     }
     if (!(Get-Command python -CommandType Application -ErrorAction SilentlyContinue)) {
         throw '请安装 Python 3.13 并加入 PATH。'

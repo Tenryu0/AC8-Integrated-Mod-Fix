@@ -1,4 +1,4 @@
-﻿param([ValidateSet('Setup','Start','Session','Cleanup','Recover','Analyze')][string]$Action,[switch]$CheckOnly)
+﻿param([ValidateSet('Setup','Features','Start','Session','Cleanup','Recover','Analyze')][string]$Action,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Install-Common.ps1')
 try {
@@ -6,6 +6,7 @@ try {
  if($CheckOnly -and $Action -ne 'Session'){throw 'CheckOnly is supported only for Session.'}
  switch($Action){
   'Setup' {& (Join-Path $PSScriptRoot 'Setup.ps1')}
+  'Features' {& (Join-Path $PSScriptRoot 'Choose-Features.ps1')}
   'Start' {& (Join-Path $PSScriptRoot 'Launch-AC8-via-Steam.ps1')}
   'Session' {& (Join-Path $PSScriptRoot 'Start-ModSession.ps1') -CheckOnly:$CheckOnly}
   'Cleanup' {& (Join-Path $PSScriptRoot 'Launch-Offline.ps1') -CleanupOnly}

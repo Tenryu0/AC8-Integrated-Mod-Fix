@@ -1,10 +1,11 @@
-AC8 Integrated Mod v2.5.3-26581806-unofficial-r2 实机反馈
+AC8 Integrated Mod v2.5.4.1 实机反馈
 
 Windows 版本：
 Steam Build ID（如能核对，也请提供 EXE SHA-256）：
 任务、机型、复现位置：
 飞控模式（F4）：WAR / PEACE
 自定义键位（如有改动）：
+导弹增强与附加 Mod 选择（features.ini）：
 
 鼠标方向、Q/E 偏航、A/D 滚转和松键后的鼠标接管：
 F2 + C 自由观察时选目标，关闭 F2 后是否恢复：

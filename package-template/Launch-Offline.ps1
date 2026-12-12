@@ -103,22 +103,24 @@ foreach($saveFile in $before){if((Get-AC8FileHash -LiteralPath (Join-Path $saveB
 foreach($migration in @(Invoke-AC8SettingsMigrations $data)){if($migration -eq 'war-default-2.5.0'){Write-Host 'SETTINGS: startup flight control is now WAR (default since 2.5). F4 switches to PEACE.'}}
 $mouseSettings=Read-MouseSettings (Join-Path $data 'MouseAim-Settings.ini')
 . (Join-Path $root 'Feature-Settings.ps1')
-$features=[pscustomobject]@{MissileMode='none';MissileEnhancement=$false;ExpectedFields=0}
-$readinessPattern=Get-FeatureReadinessPattern $features
+$features=Read-FeatureSettings (Join-Path $data 'features.ini')
+$extraMods=@()
+if($features.ExtraModsEnabled){$extraMods=@(Get-AC8ExtraMods $data)}
 $features | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $results 'feature-selection.json') -Encoding UTF8
 $payload=Join-Path $root 'payload/Game/Binaries/Win64'
 # Record intended deployment before copying files, so interruption cannot orphan a DLL.
 $sha=[Security.Cryptography.SHA256]::Create()
 try{$appidHash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes("2288340`r`n"))).Replace('-','')}finally{$sha.Dispose()}
 $planned=@([pscustomobject]@{Name='dwmapi.dll';SHA256=(Get-AC8FileHash -LiteralPath (Join-Path $payload 'dwmapi.dll')).Hash},[pscustomobject]@{Name='steam_appid.txt';SHA256=$appidHash})
-$state=[pscustomobject]@{Id=$id;Win64=$w64;Results=$results;Files=$planned;PID=$null}
+$state=[pscustomobject]@{Id=$id;Win64=$w64;Results=$results;Files=$planned;PID=$null
+ ExtraMods=@($extraMods | Where-Object {!$_.Problem} | ForEach-Object {[pscustomobject]@{Name=$_.Name;Source=$_.Path}})}
 Write-AC8Json $state $statePath
 $launchFailure=$null
 $stage='准备加载器'
 try {
  New-Item -ItemType Directory -Path (Join-Path $w64 'ue4ss') | Out-Null
  Set-Content -LiteralPath (Join-Path $w64 'ue4ss/AC8SourceInit-owner.txt') -Value $id -Encoding ASCII
- Install-SelectedUE4SS (Join-Path $payload 'ue4ss') (Join-Path $w64 'ue4ss') $features
+ Install-SelectedUE4SS (Join-Path $payload 'ue4ss') (Join-Path $w64 'ue4ss') $features $extraMods
  Apply-MouseSettings $mouseSettings (Join-Path $w64 'ue4ss/Mods/AC8MouseAim')
  . (Join-Path $root 'Keybinding-Settings.ps1')
  $bindings=Read-AC8Keybindings (Join-Path $data 'Keybindings.ini')
@@ -135,6 +137,11 @@ try {
  $banner=Get-AC8ConsoleBanner $root $validation
  Write-Host $banner.Title
  Write-Host $banner.Keys
+ Write-Host ('FEATURES: '+($features.Lines -join '  '))
+ foreach($mod in $extraMods){
+  if($mod.Problem){Write-Host ('  skipped '+$mod.Name+': '+$mod.Problem) -ForegroundColor Yellow}
+  else{Write-Host ('  extra: '+$mod.Name+' ['+$mod.Kind+']')}
+ }
  $stage='启动游戏'
  $game=Start-Process -FilePath $exe -WorkingDirectory $w64 -WindowStyle Normal -PassThru
  $state.PID=$game.Id
@@ -145,19 +152,24 @@ try {
  $runtimeLog=Join-Path $w64 'ue4ss/UE4SS.log'
  while(!$game.HasExited -and [DateTime]::UtcNow -lt $deadline){
   if(Test-Path -LiteralPath $runtimeLog){
-   try {$ready=[bool](Select-String -LiteralPath $runtimeLog -Pattern $readinessPattern -Quiet -ErrorAction Stop)} catch {$ready=$false}
+   try {
+    $status=Get-AC8FeatureReadiness $runtimeLog $features
+    $ready=($status -eq 'ready')
+    if($status -eq 'failed'){break}
+   }catch{$ready=$false}
   }
   if($ready){break}
   [void]$game.WaitForExit(500)
  }
  if($ready){
   Write-Host '[MOUSE READY] Mouse module loaded. Check mouse-aim-status.txt for native controller, F2 and F3 readiness.'
+  if($features.MissileEnhancement){Write-Host ("[SOURCE READY] mode="+$features.MissileMode+" verified="+$features.ExpectedFields)}
   Write-Host $banner.Ready
  }elseif(!$game.HasExited){
-  Write-Host '[NOT READY] The mouse module has not reported readiness. Check the archived log.'
-  Write-Host ('  '+(Get-AC8ReadinessDiagnosis $runtimeLog $features @(Get-AC8MissingDeployedDlls $payload $w64))) -ForegroundColor Yellow
+  Write-Host '[NOT READY] The selected configuration has not reported readiness. Check the archived log.'
+  Write-Host ('  '+(Get-AC8ReadinessDiagnosis $runtimeLog $features @(Get-AC8MissingDeployedDlls $payload $w64) ([bool]$state.ExtraMods.Count))) -ForegroundColor Yellow
  }else{
-  Write-Host '[EXITED] Game ended before the mouse module reported readiness. Log will be preserved.'
+  Write-Host '[EXITED] Game ended before the selected configuration reported readiness. Log will be preserved.'
  }
  $game.WaitForExit()
  }catch{

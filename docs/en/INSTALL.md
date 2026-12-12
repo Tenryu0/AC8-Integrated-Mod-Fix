@@ -1,91 +1,56 @@
-# Installation, modes and upgrades
+# Portable installation and settings
 
-[简体中文](../INSTALL.md) | **English** · [English home](../../README.en.md)
+[English home](../../README.en.md) · [中文](../INSTALL.md)
 
-**Offline single-player only. Never use this mod in online or multiplayer modes.**
+**AC8 Integrated Mod v2.5.4.1 · Community Maintained Edition · Windows x64 · Steam Build 26581806**. The launcher also recognizes builds 26002268 and 25201480 by SHA256. Offline single-player only.
 
-From 2.5 the recommended way is the setup program **AC8-Integrated-Setup-v2.5.3.exe**: it installs per user, can import the settings of your portable package, and updates and repairs itself from the launcher (Start menu: AC8 Integrated). Launcher buttons: 检查更新 — check for updates, 检查并修复 — check and repair, 每天自动检查更新 — check for updates daily. See [the installed app](../APP.md) (English summary at the end). The steps below describe the portable package.
+## Install or upgrade
 
-Use the [recommended v2.3.6 release](https://github.com/CreeperUX/AC8-Integrated-Mod/releases/latest), compatible with Windows x64 and Steam game build 25201480. Choose the English ZIP for a fixed English interface, or the separate Chinese ZIP. In-app language switching is planned for 2.3.7. Windows system dialogs may follow your Windows language.
+1. Exit the game. Let the old launcher finish cleanup. Extract the entire portable ZIP into a fresh folder outside the game directory. To migrate controls, copy only `MouseAim-Settings.ini` and `Keybindings.ini`. Keep the old sessions and binaries separate.
+2. Run `Prepare-Runtime.cmd` once online. It verifies the pinned official UE4SS archive and DLLs. If the download fails, obtain the archive listed in `runtime-dependencies.json` and run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Prepare-Runtime.ps1 -ArchivePath "D:\Downloads\UE4SS.zip"`. If VCRUNTIME140 or MSVCP140 is missing, install the [Microsoft VC++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). No manual installation of another mod is required.
+3. Run `AC8 Integrated.exe` (or `Setup.cmd`). The Chinese launcher detects Steam libraries and skips missing drives. Use **浏览** (Browse) to correct the game location and `steam.exe`. Click **检查环境** (Check), select features and click **保存设置** (Save).
+4. Click **复制启动选项** (Copy launch option). Paste the entire line into Steam → AC8 → Properties → General → Launch Options. Repeat after moving the folder or upgrading.
+5. Start through Steam or `Start.cmd`. Select Expert controls and third-person view. Leave the console open for cleanup after exit.
 
-## First installation
+## Feature selection
 
-1. Exit the game normally and wait for the previous launcher to finish cleanup.
-2. Download the full release ZIP, not the Source code ZIP. Extract it outside the game directory, for example `D:\Mods\AC8-Integrated`.
-3. Run `Start-GUI.cmd`. It detects Steam and AC8 and performs read-only checks. Multiple candidates are offered for selection. Manual input is retained; you can enter the root, `Win64` directory or EXE path.
-4. Check both paths, select a mode, and click **保存设置 — Save settings**.
-5. Click **复制启动选项 — Copy launch options**. Paste the entire line into Steam → AC8 → Properties → General → Launch Options.
-6. Click **从 Steam 启动 — Launch through Steam**, or start the game from Steam. Select Expert controls and use a third-person view.
-7. Keep the launcher console open during play. After exiting, wait for cleanup and Steam Cloud synchronization.
+Close the game and wait for cleanup before making changes. Choose a preset or individual boxes and save. The console alternative is `Choose-Features.cmd`. Enter keeps the current selection, Q cancels. The next launch uses the saved settings.
 
-### Button names in the two packages
+| Launcher | Menu | `missile_mode` | Effect |
+| --- | --- | --- | --- |
+| 仅鼠标飞控 | 3 | `none` | Default. Omits the missile module entirely |
+| 仅比例制导 | 1 | `guidance` | Only the upstream guidance option |
+| 完整强化 | 2 | `full` | Full upstream settings and MSL visuals |
+| 自定义 | 4 | `custom` | Select any combination below, using comma-separated numbers in the console |
 
-| Chinese label | Meaning |
-|---|---|
-| 游戏位置 | Game location |
-| Steam 程序 | Steam executable |
-| 浏览… | Browse… |
-| 自动定位 | Detect installations |
-| 检查环境 | Check environment |
-| 仅比例引导 | Guidance only, with flight control |
-| 完整导弹强化 | Full missile enhancements, with flight control |
-| 仅鼠标飞控 | Flight control only |
-| 保存设置 | Save settings |
-| 复制启动选项 | Copy launch options |
-| 从 Steam 启动 | Launch through Steam |
-| 备份并清理 | Back up and clean up |
-| 诊断文件夹 | Open diagnostics folder |
-| 切换浅色 / 切换深色 | Switch to light / dark theme |
+| 启动器 | Option | INI |
+| --- | --- | --- |
+| 比例制导 | Guidance | `guidance` |
+| 速度与加速 | Speed and acceleration | `speed` |
+| 追踪与转向 | Tracking and turning | `handling` |
+| 持续时间 | Lifetime | `lifetime` |
+| 锁定范围与类型 | Lock range and type | `lock` |
+| 选目标辅助 | Selection assist | `assist` |
+| 云层影响 | Cloud effects | `cloud` |
+| 直接伤害 | Direct damage | `damage` |
+| 待发与齐射 | Ready count and salvo | `salvo` |
+| 近炸设置 | Proximity effects | `proximity` |
+| 范围效果 | Area effects | `blast` |
+| MSL 外观 | MSL appearance | `visuals` |
 
-## Installation modes
+For example, to enable guidance and MSL appearance only, use these lines in `features.ini`. Each option retains the upstream v2.5.3 values. Only custom mode accepts `missile_options`. Avoid duplicate entries. The legacy `missile_enhancement` values 0 and 1 select none and full respectively.
 
-| Mode | Console menu | Saved value |
-|---|---:|---|
-| Flight control + proportional guidance only | 1 | `missile_mode=guidance` |
-| Flight control + full missile enhancements | 2 | `missile_mode=full` |
-| Flight control only, stock missiles | 3 | `missile_mode=none` |
-
-All modes include camera functions and HMD. Guidance-only changes player-missile guidance while retaining stock performance, lock, damage, reload, ready-round, proximity-fuze and appearance settings. Full mode enables the existing performance and visual changes. Flight-only does not install the missile module.
-
-The choices are independent. A new package defaults to full enhancements. Old `missile_enhancement=1/0` values read as `full/none`; saving writes the new format. Do not store several mode entries together. Menu numbers are not configuration values.
-
-To change a mode, exit the game, wait for cleanup, select a different mode in the GUI and save. Alternatively run `Choose-Features.cmd`. The change takes effect next launch; it does not require new Steam options unless the package location changed. F2/F3/F4/F8 are runtime controls, not installation-mode switches.
-
-## Upgrades and removal
-
-Extract a new version into a new directory. Finish cleanup in the old package, configure the new one and replace Steam launch options with its generated line. Do not run multiple packages at once or copy over an unfinished session.
-
-If a loader conflict remains, use [backup cleanup](CLEANUP.md) after confirming ownership. To return to the original game, finish cleanup and remove this package's Steam launch option. F8 alone does not remove missile changes.
-
-## Flight and camera settings
-
-Edit `MouseAim-Settings.ini` while the game is closed. These settings apply at the next launch.
-
-| Setting | Default | Meaning |
-|---|---:|---|
-| `control_mode` | 3 | 3 = WAR (default since 2.5), 0 = PEACE (CLASSIC 2.0); F4 switches during flight; legacy 1->0, 2/4/5->3 |
-| `sensitivity` | 0.10 | Mouse-direction sensitivity |
-| `hud_boresight` | 1 | Reference gun cross at the nose: 1 shown, 0 hidden; Alt+F7 toggles it in flight (this session only) |
-| `flight_recording` | 0 | 1 saves the FE/Shadow flight records of every flight (about 10-15 MB per minute, for diagnostics); 0 keeps the text log only. Also the launcher checkbox under maintenance; applied at the next launch |
-| `model_assist` | 1 | Enable model-based control |
-| `model_assist_strength` | 0.20 | Mixing scale for validated learned parameters; not a simple controller gain |
-| `hud_fps` | 120 | Target HUD submission rate, not guaranteed display FPS |
-| `follow_rate` / `level_rate` | 8 / 3 | Camera-direction following and horizon return |
-| `camera_mode` | 1 | 0 = native relative position, 1 = farther follow position |
-| `camera_distance_m` / `camera_height_m` | 36 / 6 | Farther camera distance and height in metres |
-
-F10 reloads the current runtime copy and recenters; root-directory edits normally apply on the next launch. F3 changes camera position during flight. C free look preserves the flight target direction when released. See the [key reference](KEYBINDINGS.md).
-
-## Checks and diagnostics
-
-Automatic detection and the GUI environment check are read-only. Saving performs a temporary write probe; it does not guarantee that a DLL will not be blocked separately. Inspect the relevant file's permissions and security-software protection history if deployment is denied.
-
-A full read-only session preflight is available with system Windows PowerShell:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Run-Console.ps1 -Action Session -CheckOnly
+```ini
+missile_mode=custom
+missile_options=guidance,visuals
+extra_mods=0
 ```
 
-It checks the entry path without launching, staging, cleaning or saving settings. An unfinished session is reported rather than modified. Game-directory junctions and symbolic links are rejected consistently with cleanup. Concurrent operations must finish before another launch or cleanup starts.
+**附加 Mod** manages extra UE4SS mods from ZIPs or folders. Enable **加载附加 Mod** separately and save (menu 5 toggles `extra_mods`, then choose a preset or press Enter). Check every folder in `ue4ss-mods` before enabling this switch. Only use trusted mods compatible with the pinned UE4SS build. Disabled folders start with an underscore. Replaced and removed copies go to `ue4ss-mods-removed`. Do not install a second loader.
 
-Python and NumPy are optional analysis dependencies. Missing dependencies do not prevent ordinary gameplay or cleanup. `sessions` may contain personal save backups; never share that directory in full. Since 2.4.3 sessions no longer copy UE4SS.dll and the mod DLL; their hashes are recorded in `runtime-dll-hashes.json`. Keep the original release ZIP for sharing.
+## Controls, troubleshooting and removal
+
+- F1 shows the settings panel. F2 toggles [HMD](HMD.md), F3 changes [camera](CAMERA.md), F4 switches WAR / PEACE. Hold C for free look. F7 controls the HUD, Alt+F7 the reference cross, F8 mouse assistance and F9 recentering. F10 reloads the current session copy.
+- Change sensitivity (default 0.10) for this session with Ctrl+Page Up / Down, or restore it with Ctrl+Home. Edit `MouseAim-Settings.ini` while the game is closed for persistent settings. Use **键位设置** to edit bindings and **保存飞行记录** for optional flight recording (off by default, about 10–15 MB per minute). See [keys](KEYBINDINGS.md).
+- If the game build is rejected, check the selected executable. For a payload hash mismatch, extract a fresh complete ZIP and prepare the runtime again. For `SOURCE_FAILED`, select mouse flight only and check `UE4SS.log` in the latest session. Do not share entire sessions, saves or personal paths.
+- After exit use `Disable-Mod.cmd` to return to normal Steam launch or `Enable-Mod.cmd` to restore offline mod mode. Remove the Steam launch option before deleting the package. If cleanup was interrupted, use `Cleanup-Offline.cmd` first. See [recovery](CLEANUP.md) and [limitations](LIMITATIONS.md).

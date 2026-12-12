@@ -13,13 +13,16 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from release_version import numeric_version
+
 REPO = 'Tenryu0/AC8-Integrated-Mod-Fix'
 REMOTE = f'https://github.com/{REPO}.git'
 VERSION_FILES = (
     'version.json', 'package-template/validation-status.json',
     'package-template/开始使用.md', 'package-template/验收反馈模板.txt',
     'README.md', 'README.en.md', 'docs/INSTALL.md', 'docs/DEVELOPMENT.md',
-    'tests/Test-PortableCompatibility.ps1', '.github/workflows/portable.yml',
+    'tests/Test-PortableCompatibility.ps1', 'native/src/mouse_aim.cpp', 'docs/en/INSTALL.md',
 )
 PS = ('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File')
 
@@ -46,9 +49,7 @@ def sha(path):
 
 
 def version_changes(old, new):
-    match = re.fullmatch(r'([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?', new)
-    require(match and len(new) <= 64 and max(map(int, match.groups())) <= 65534,
-            '版本号无效，例如 2.5.3-26581806-unofficial-r3')
+    numeric_version(new)
     changes = {}
     for name in VERSION_FILES:
         path = ROOT / name
@@ -61,7 +62,10 @@ def version_changes(old, new):
                 require(prefix.encode() in raw, f'版本字段不一致 {key}')
                 updated = updated.replace(prefix.encode(), f'"{key}": "{new}'.encode(), 1)
         else:
-            updated = raw.replace(old.encode(), new.encode())
+            # Avoid editing historical examples, partial version numbers or unrelated constants.
+            token = rb'(?<![0-9.])' + re.escape(old.encode()) + rb'(?![0-9.]|-[0-9])'
+            updated, count = re.subn(token, new.encode(), raw, count=1)
+            require(count, f'{name} 未找到完整版本号')
         if updated != raw:
             changes[path] = updated
     return changes
@@ -141,9 +145,11 @@ def build(vc, output):
                    AC8_RELEASE_RUNTIME=str(folder / 'Game/Binaries/Win64/ue4ss/UE4SS.dll'),
                    AC8_RELEASE_REPORT=str(output.parent / 'checks'))
         digests = compile_native(env, output)
-        for name in ('Discovery', 'Launcher', 'Keybindings', 'MouseSettings'):
+        for name in ('Discovery', 'Launcher', 'Keybindings', 'MouseSettings', 'Features', 'GUI',
+                     'GuiLayout', 'ExtraMods', 'ExtraModsManager', 'Package'):
             run(*PS, f'tests/Test-{name}.ps1')
-        for name in ('helmet', 'native_style', 'observation', 'view_context'):
+        for name in ('helmet', 'native_style', 'observation', 'view_context', 'integration', 'visuals',
+                     'missile_modes', 'feature_groups', 'release'):
             run(*python, f'tests/test_{name}.py')
         run(*python, 'scripts/build-package.py', '--runtime-root', folder, '--external-runtime',
             '--player-only', '--output', output)
@@ -173,26 +179,64 @@ def check_publish(tag):
     return head
 
 
+def default_notes(tag):
+    return ROOT / 'docs' / f'RELEASE-{tag}.md'
+
+
+def release_notes(tag, override=None):
+    path = default_notes(tag)
+    require(path.is_file(), f'缺少对应版本的发布说明 {path}，已停止发布。')
+    title, body = read_notes(tag, path)
+    if override:
+        path = override
+        title, body = read_notes(tag, path)
+    return path, title, body
+
+
+def read_notes(tag, path):
+    require(path.suffix.lower() == '.md' and path.is_file(), f'请检查发布说明文件 {path}')
+    body = path.read_text('utf-8-sig').strip()
+    title, _, content = body.partition('\n')
+    require(title.startswith('# ') and re.search(r'(?<![\w.])' + re.escape(tag) + r'(?![\w.-])', title),
+            f'发布说明缺少对应版本标题 {tag}，请检查 {path}')
+    require(re.search(r'[\u4e00-\u9fff]', content) and re.search(r'[A-Za-z]{2,} +[A-Za-z]{2,}', content),
+            f'请填写中英文发布说明 {path}，禁止空白发布。')
+    return title[2:].strip(), body
+
+
+def is_prerelease(tag):
+    # Historical three-part releases and explicitly suffixed versions retain their preview status.
+    return '-' in tag or numeric_version(tag.removeprefix('v')).count('.') == 2
+
+
 def publish(tag, head, notes, assets):
     digests = [sha(p) for p in assets]
-    print(f'\n发布摘要\n{REMOTE}\nmain @ {head}\n标签 {tag}，GitHub 预发布\n说明 {notes}')
+    notes, title, body = release_notes(tag, notes)
+    preview = is_prerelease(tag)
+    kind = 'GitHub 预发布' if preview else 'GitHub 正式版'
+    print(f'\n发布摘要\n{REMOTE}\nmain @ {head}\n标签 {tag}，{kind}\n标题 {title}\n说明 {notes}')
+    print(body, '\n\n待上传附件及 SHA256')
     for path, digest in zip(assets, digests):
         print(path, digest)
-    body = notes.read_text('utf-8-sig')
-    print(body)
     require(input(f'输入完整标签 {tag} 确认发布，其他输入取消：').strip() == tag, '已取消发布')
     require(check_publish(tag) == head and [sha(p) for p in assets] == digests
-            and notes.read_text('utf-8-sig') == body, '确认期间内容发生变化，已停止')
+            and release_notes(tag, notes) == (notes, title, body), '确认期间内容发生变化，已停止')
     run('git', 'tag', tag, head)
     run('git', 'push', '--no-follow-tags', 'origin', f'refs/tags/{tag}:refs/tags/{tag}')
     run('gh', 'release', 'create', tag, *assets, '--repo', 'github.com/' + REPO,
-        '--verify-tag', '--prerelease', '--title', f'AC8 Integrated Mod {tag}', '--notes-file', notes)
+        '--verify-tag', *(['--prerelease'] if preview else []), '--title', title, '--notes-file', notes)
 
     result = json.loads(read('gh', 'api', '--hostname', 'github.com', f'repos/{REPO}/releases/tags/{tag}'))
     uploaded = {item['name']: item.get('digest') for item in result['assets']}
-    require(result['prerelease'] and not result['draft'] and
+    sizes = {path.name: path.stat().st_size for path in assets}
+    require(result['tag_name'] == tag and len(result['assets']) == len(assets) and
+            all(item['state'] == 'uploaded' and item['size'] == sizes.get(item['name']) for item in result['assets']),
+            '远程标签、附件大小或上传状态不匹配，请检查 GitHub。')
+    require(result['prerelease'] == preview and not result['draft'] and result['name'] == title and
             uploaded == {path.name: 'sha256:' + digest for path, digest in zip(assets, digests)},
             '远程发布已创建，但附件摘要或状态未通过验证。请在 GitHub 核对，勿重复发布。')
+    require(read('git', 'ls-remote', 'origin', f'refs/tags/{tag}') == f'{head}\trefs/tags/{tag}',
+            '远程标签未指向确认的提交，请检查 GitHub。')
     print('发布及附件校验完成', result['html_url'])
 
 
@@ -214,10 +258,15 @@ def main():
     for path in changes:
         print('同步版本', path.relative_to(ROOT))
     print('检查依赖 → 编译 DLL 和 EXE → 回归测试 → 玩家包清单及 SHA256 校验', flush=True)
+    if not args.publish:
+        path = default_notes(tag)
+        print(f'发布说明 {path}' + ('' if path.is_file() else '（缺失，仅影响发布）'))
     if args.publish:
         print(f'发布至 {REPO}，检查 main、工作区、远程、标签和 Release，确认后推送 {tag}')
-        require(args.notes and args.notes.suffix.lower() == '.md' and args.notes.is_file()
-                and args.notes.read_text('utf-8-sig').strip(), '请用 -Notes 指定非空 Markdown 文件')
+        notes, title, body = release_notes(tag, args.notes)
+        print(f'标题 {title}\n发布说明 {notes}')
+        if args.dry_run:
+            print(body)
         require(not changes, '先本地构建新版本，审查并提交、推送版本修改，再发布。')
         head = check_publish(tag)
     if args.dry_run:
@@ -235,7 +284,8 @@ def main():
     require(checksum.read_text('utf-8').strip() == f'{digest}  {package.name}', 'ZIP SHA256 校验失败')
     print(f'构建验证通过 {package}\nSHA256 {digest}', flush=True)
     if args.publish:
-        publish(tag, head, args.notes, [package, checksum])
+        require(release_notes(tag, args.notes) == (notes, title, body), '构建期间发布说明已变化')
+        publish(tag, head, notes, [package, checksum])
 
 
 if __name__ == '__main__':

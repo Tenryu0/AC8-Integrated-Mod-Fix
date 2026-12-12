@@ -1,8 +1,9 @@
-﻿param([string]$Action,[string]$Root,[string]$GamePath,[string]$SteamPath,[ValidateSet('none')][string]$MissileMode='none',[bool]$ConfirmRecovery=$false)
+﻿param([string]$Action,[string]$Root,[string]$GamePath,[string]$SteamPath,[ValidateSet('none','guidance','full','custom')][string]$MissileMode='none',
+ [bool]$ConfirmRecovery=$false,[string[]]$MissileOptions=@(),[bool]$ExtraModsEnabled=$false)
 $ErrorActionPreference='Stop'
 try{
  . (Join-Path $PSScriptRoot 'Gui-Core.ps1')
- Invoke-AC8GuiAction -Action $Action -Root $Root -GamePath $GamePath -SteamPath $SteamPath -MissileMode $MissileMode -ConfirmRecovery $ConfirmRecovery}
+ Invoke-AC8GuiAction -Action $Action -Root $Root -GamePath $GamePath -SteamPath $SteamPath -MissileMode $MissileMode -ConfirmRecovery $ConfirmRecovery -MissileOptions $MissileOptions -ExtraModsEnabled $ExtraModsEnabled}
 catch{
  $failure=$_
  if(Get-Command Show-AC8Problem -ErrorAction SilentlyContinue){Show-AC8Problem $failure $Root $Action}
