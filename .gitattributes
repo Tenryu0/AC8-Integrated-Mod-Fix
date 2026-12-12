@@ -15,3 +15,4 @@ package-template/payload/Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ui-f
 licenses/UE4SS/*.txt -text whitespace=-blank-at-eol,-blank-at-eof,cr-at-eol
 
 /release.bat text eol=crlf
+/scan.bat text eol=crlf
