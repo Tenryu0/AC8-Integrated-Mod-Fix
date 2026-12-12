@@ -1,6 +1,6 @@
 # AC8 便携版构建与发布
 
-日常使用可双击仓库根目录的 `release.bat`，选择本地构建、只读预览或正式发布。菜单由 `release.ps1` 提供，版本号留空会使用 `version.json`。默认只在本地工作，脚本不会自动提交或推送分支。
+日常使用可双击仓库根目录的 `release.bat`，选择 1 本地构建、2 只读预览、3 重新构建并发布、4 发布已验收的本地构建，或 0 退出。菜单由 `release.ps1` 提供，版本号留空会使用 `version.json`。默认只在本地工作，脚本不会自动提交或推送分支。
 
 ## 首次配置
 
@@ -12,7 +12,8 @@
 
 ```powershell
 python -m pip install -r requirements-dev.txt
-python -B tests/test_release.py
+python -B -X utf8 tests/test_release.py
+python -B -X utf8 tests/test_release_windows.py
 .\release.ps1 -DryRun
 ```
 
@@ -48,7 +49,25 @@ git diff
 .\release.ps1 -Publish
 ```
 
-发布前检查 origin 读写地址、分支、工作区（含未跟踪文件）、远端提交、本地及远程标签、GitHub 权限和已有 Release（含可见草稿）。发布模式要求版本已同步。终端展示标题、说明全文、提交、待上传文件和 SHA256。输入完整标签才会继续。确认后再次核对提交、说明和附件，创建本地标签、单独推送该标签，无后缀四段版创建 **GitHub 正式版**，三段或带后缀的版本沿用预发布模式。只上传 ZIP 和 .zip.sha256，随后检查远程附件摘要。不会覆盖、编辑或删除已有 Release。GitHub Actions 的 portable.yml 仅供手动构建和核验，不会因标签推送重复打包。发布操作统一由本地入口在人工确认后执行。
+发布前检查 origin 读写地址、分支、工作区（含未跟踪文件）、远端提交、本地及远程标签、GitHub 权限和已有 Release（含可见草稿）。发布模式要求版本已同步。终端展示标题、说明全文、提交、待上传文件和 SHA256。**等确认提示出现后，手动输入完整标签（如 `v2.5.4.1`）再按回车。** 大小写和空格都必须完全匹配。直接回车、标签不符或中断均停止发布。Windows 上直接读取当前控制台，提示出现前的排队输入会被清除。不要重定向输出或通过管道传入标签。确认后再次核对提交、说明和附件，创建本地标签、单独推送该标签，无后缀四段版创建 **GitHub 正式版**，三段或带后缀的版本沿用预发布模式。只上传 ZIP 和 .zip.sha256，随后检查远程附件摘要。不会覆盖、编辑或删除已有 Release。GitHub Actions 的 portable.yml 仅供手动构建和核验，不会因标签推送重复打包。发布操作统一由本地入口在人工确认后执行。
+
+## 复用实机验收过的安装包
+
+1. 完成版本修改、审核、提交和同步。在干净的 `main` 上用选项 1 按当前版本构建。记录终端输出的构建目录、源码提交和 ZIP SHA256。对该 ZIP 的解压副本做游戏内验收，保留原 ZIP 和校验文件。
+2. 验收后双击 `release.bat`，选 4，粘贴同一仓库下对应的 `dist\release-...` 目录或 ZIP 路径。不会自动选最新包，也不会在验证失败时回退到重新编译。
+3. 核对提交、版本、发布说明和两个附件的 SHA256，特别是 ZIP 是否与验收时记录的一致。只有维护者能判断实机验收是否通过。确认前后均验证构建记录和附件，远程及人工确认要求与选项 3 相同。
+
+也可在 PowerShell 中指定同一目录，先替换以下示例目录名。第一条发布预览会联网做只读检查，第二条会进入正式发布确认。
+
+```powershell
+$build = '.\dist\release-xxxxxxxx'
+.\release.ps1 -Publish -BuildDir $build -DryRun
+.\release.ps1 -Publish -BuildDir $build
+```
+
+只有完整构建及测试成功、构建前后工作区干净且提交未变时，才会生成同目录的 `build-record.json` 和 Git 本地目录内的 `ac8-verified-builds` 记录。两份都不进入安装包或上传。复用要求两份记录一致，构建提交等于当前 HEAD 和 origin/main，包内版本、游戏 Build、运行库模式、白名单、ZIP 和校验文件的 SHA256 全部匹配。记录只能证明本机工具记录的构建和文件一致，无法替代实机验收或防范本机权限失陷。
+
+旧工具生成的包缺少构建记录，不能补录。更新脚本后请从同步的干净提交重新构建一次并验收。若本次只是在确认时取消发布，保留新工具生成的完整记录和附件，核对并验收后可以用选项 4 继续。
 
 ## 包内容与验证
 
@@ -68,6 +87,8 @@ git diff
 | 下载或哈希验证失败 | 检查 GitHub 连通性和上游版本。不要关闭 TLS 或跳过校验。 |
 | 编译、测试或文件清单失败 | 从第一个错误排查，检查 native/build 和本次输出下的 checks。不要上传失败目录中的残留文件。 |
 | 工作区不干净、分支不同步 | 使用 git status 和 git ls-remote origin refs/heads/main 排查。保留本地工作，先完成审核与同步。 |
+| 确认无法打开控制台 | 双击 release.bat 或从普通 Windows PowerShell 窗口启动，保持控制台可见，关闭输出重定向。先运行下方独立交互测试。 |
+| 无法复用、记录缺失、提交或摘要不符 | 核对所选目录、原本机仓库和提交。不要修改记录或重算校验文件来绕过检查。缺失可信记录时从干净提交重新构建并验收。 |
 | 标签、草稿或 Release 冲突 | 核对 git tag、git ls-remote 和 GitHub Releases，选择未使用的新版本。 |
 | 标签已创建后断网或上传校验失败 | 远端可能已有标签、草稿或公开附件。先用 gh release view 和 GitHub 页面核实实际状态。脚本不会回滚标签或强制覆盖，禁止盲目重试。 |
 
@@ -93,8 +114,10 @@ $vc = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
 Get-Item $vc, "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 cmd.exe /d /c "call `"$vc`" 10.0.26100.0 -vcvars_ver=14.44 && where cl && where dumpbin && where rc"
 if ($LASTEXITCODE) { throw 'MSVC、dumpbin 或 SDK 检查失败' }
-python -B tests/test_release.py
+python -B -X utf8 tests/test_release.py
 if ($LASTEXITCODE) { throw '自动化工具回归测试失败' }
+python -B -X utf8 tests/test_release_windows.py
+if ($LASTEXITCODE) { throw 'Windows 发布交互测试失败' }
 ```
 
 ### 2. GitHub 只读授权检查
@@ -118,7 +141,9 @@ if ($LASTEXITCODE) { throw '预览失败' }
 if (Compare-Object -ReferenceObject $before -DifferenceObject @(git status --porcelain -uall)) { throw '工作区状态变化' }
 ```
 
-从资源管理器双击 release.bat，应停在中文菜单。选择 2 并在版本号处回车，确认只显示预览，按任意键关闭窗口。再次双击选择 0 可退出。菜单不会自动选择发布。只有选择 3 并通过检查、输入完整标签才会创建标签和发布。
+从资源管理器双击 release.bat，应停在中文菜单。选择 2 并在版本号处回车，确认只显示预览，按任意键关闭窗口。再次双击选择 0 可退出。菜单不会自动选择发布。只有选项 3 和 4 才进入发布流程，两者均要求逐字确认完整标签。
+
+`tests/test_release_windows.py` 在独立隐藏控制台内调用真实 BAT 和 Windows PowerShell 菜单。临时目录使用模拟包，拦截构建及所有 Git、GitHub 操作。测试预先排入空行和完整标签，确认提示仍在等待，再分别验证选项 3 需要完整输入并按回车、选项 4 拒绝错误标签。无需在实际发布入口试输正确标签。
 
 ### 4. 使用当前版本从源码重新构建
 

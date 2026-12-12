@@ -15,6 +15,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from release_version import numeric_version
+from release_console import read_confirmation
+from release_record import (attachments, build_directory, package_name, require, save_record, sha,
+                            verify_checksum, verify_record)
 
 REPO = 'Tenryu0/AC8-Integrated-Mod-Fix'
 REMOTE = f'https://github.com/{REPO}.git'
@@ -27,13 +30,8 @@ VERSION_FILES = (
 PS = ('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File')
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
 def run(*args, capture=False, cwd=ROOT):
-    result = subprocess.run(args, cwd=cwd, check=True,
+    result = subprocess.run(args, cwd=cwd, check=True, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE if capture else None)
     if capture:
         return result.stdout.decode('utf-8').strip()
@@ -41,11 +39,6 @@ def run(*args, capture=False, cwd=ROOT):
 
 def read(*args):
     return run(*args, capture=True)
-
-
-def sha(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def version_changes(old, new):
@@ -119,7 +112,7 @@ def compile_native(env, output):
             backup = output.parent / 'previous'
             backup.mkdir(exist_ok=True)
             binary.rename(backup / binary.name)
-    subprocess.run(['cmd.exe', '/d', '/c', r'scripts\release-native.cmd'], env=env, check=True)
+    subprocess.run(['cmd.exe', '/d', '/c', r'scripts\release-native.cmd'], env=env, check=True, stdin=subprocess.DEVNULL)
     for binary in binaries:
         require(binary.is_file() and binary.stat().st_size > 0, f'编译未生成有效文件 {binary}')
     return {DLL_MEMBER: sha(binaries[0]), EXE: sha(binaries[1])}
@@ -153,9 +146,13 @@ def build(vc, output):
             run(*python, f'tests/test_{name}.py')
         run(*python, 'scripts/build-package.py', '--runtime-root', folder, '--external-runtime',
             '--player-only', '--output', output)
+        package = Path(str(output) + '.zip')
+        built_digest = sha(package)
         verify_binaries(output, digests)
         run(*PS, 'tests/Test-PortableCompatibility.ps1', '-PackageRoot', output,
             '-RuntimeArchive', archive)
+        require(sha(package) == built_digest, '测试期间 ZIP 已变化，已停止。')
+        return built_digest
 
 
 def check_publish(tag):
@@ -209,8 +206,18 @@ def is_prerelease(tag):
     return '-' in tag or numeric_version(tag.removeprefix('v')).count('.') == 2
 
 
-def publish(tag, head, notes, assets):
-    digests = [sha(p) for p in assets]
+def clean_commit():
+    if read('git', '--no-optional-locks', 'status', '--porcelain', '-uall'):
+        return None
+    return read('git', 'rev-parse', 'HEAD')
+
+
+def record_store():
+    return Path(read('git', 'rev-parse', '--absolute-git-dir')) / 'ac8-verified-builds'
+
+
+def publish(tag, head, notes, folder, *, reuse=False, dry_run=False):
+    assets, digests = verify_record(ROOT, record_store(), folder, tag, head)
     notes, title, body = release_notes(tag, notes)
     preview = is_prerelease(tag)
     kind = 'GitHub 预发布' if preview else 'GitHub 正式版'
@@ -218,8 +225,15 @@ def publish(tag, head, notes, assets):
     print(body, '\n\n待上传附件及 SHA256')
     for path, digest in zip(assets, digests):
         print(path, digest)
-    require(input(f'输入完整标签 {tag} 确认发布，其他输入取消：').strip() == tag, '已取消发布')
-    require(check_publish(tag) == head and [sha(p) for p in assets] == digests
+    if reuse:
+        print('复用本地构建。请核对以上 SHA256，确认你已实机验收此 ZIP。')
+    if dry_run:
+        print('只读预览结束，未编译、写入或上传。')
+        return
+    answer = read_confirmation(f'输入完整标签 {tag} 确认发布，其他输入取消：')
+    require(answer == tag, '已取消发布，输入与完整标签不一致。')
+    require(check_publish(tag) == head and
+            verify_record(ROOT, record_store(), folder, tag, head) == (assets, digests)
             and release_notes(tag, notes) == (notes, title, body), '确认期间内容发生变化，已停止')
     run('git', 'tag', tag, head)
     run('git', 'push', '--no-follow-tags', 'origin', f'refs/tags/{tag}:refs/tags/{tag}')
@@ -247,17 +261,26 @@ def main():
     parser.add_argument('--version')
     parser.add_argument('--notes', type=Path)
     parser.add_argument('--publish', action='store_true')
+    parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
+    reuse = args.build_dir is not None
+    require(not reuse or args.publish, '复用验收包需要显式指定 -Publish。')
     old = json.loads(Path('version.json').read_text('utf-8'))['version']
     version = (args.version or old).removeprefix('v')
     changes = version_changes(old, version)
     tag = 'v' + version
-    name = f'AC8-Integrated-Mod-{tag}-Portable'
-    print(f'版本 {old} → {version}\n目标 dist/<独立目录>/{name}.zip 和 .zip.sha256')
+    name = package_name(tag)
+    print(f'版本 {old} → {version}')
+    if reuse:
+        require(not changes, '复用验收包不能更改版本。')
+        folder = build_directory(ROOT, args.build_dir, tag)
+        print(f'复用 {folder}，核对提交、构建记录、版本和两个附件的 SHA256，不重新编译。')
+    else:
+        print(f'目标 dist/<独立目录>/{name}.zip 和 .zip.sha256')
+        print('检查依赖 → 编译 DLL 和 EXE → 回归测试 → 玩家包清单及 SHA256 校验', flush=True)
     for path in changes:
         print('同步版本', path.relative_to(ROOT))
-    print('检查依赖 → 编译 DLL 和 EXE → 回归测试 → 玩家包清单及 SHA256 校验', flush=True)
     if not args.publish:
         path = default_notes(tag)
         print(f'发布说明 {path}' + ('' if path.is_file() else '（缺失，仅影响发布）'))
@@ -265,31 +288,41 @@ def main():
         print(f'发布至 {REPO}，检查 main、工作区、远程、标签和 Release，确认后推送 {tag}')
         notes, title, body = release_notes(tag, args.notes)
         print(f'标题 {title}\n发布说明 {notes}')
-        if args.dry_run:
+        if args.dry_run and not reuse:
             print(body)
         require(not changes, '先本地构建新版本，审查并提交、推送版本修改，再发布。')
         head = check_publish(tag)
+        if reuse:
+            publish(tag, head, notes, folder, reuse=True, dry_run=args.dry_run)
+            return
     if args.dry_run:
         print('只读预览结束，未编译、写入或上传。')
         return
     vc = preflight()
+    source = head if args.publish else (None if changes else clean_commit())
     for path, data in changes.items():
         path.write_bytes(data)
     Path('dist').mkdir(exist_ok=True)
     output = Path(tempfile.mkdtemp(dir=ROOT / 'dist', prefix='release-')) / name
-    build(vc, output)
-    package = Path(str(output) + '.zip')
-    checksum = Path(str(package) + '.sha256')
-    digest = sha(package)
-    require(checksum.read_text('utf-8').strip() == f'{digest}  {package.name}', 'ZIP SHA256 校验失败')
-    print(f'构建验证通过 {package}\nSHA256 {digest}', flush=True)
+    built_digest = build(vc, output)
+    package, checksum = attachments(output.parent, tag)
+    require(verify_checksum([package, checksum]) == built_digest, '构建后的 ZIP 已变化，已停止。')
+    if source and clean_commit() == source:
+        record = save_record(ROOT, record_store(), output.parent, tag, source, built_digest)
+        print(f'可复用构建记录 {record}\n源码提交 {source}')
+    else:
+        require(not args.publish, '构建前后源码提交或工作区发生变化，已停止发布。')
+        print('本次版本有变更或源码未保持干净，安装包仅供本地使用，不能复用发布。')
+    print(f'构建验证通过 {package}\nSHA256 {built_digest}', flush=True)
     if args.publish:
         require(release_notes(tag, args.notes) == (notes, title, body), '构建期间发布说明已变化')
-        publish(tag, head, notes, [package, checksum])
+        publish(tag, head, notes, output.parent)
 
 
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile, EOFError) as error:
+    except (EOFError, KeyboardInterrupt):
+        sys.exit('确认或操作被中断，已停止。')
+    except (OSError, ValueError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         sys.exit(f'操作失败，已停止：{error}')
