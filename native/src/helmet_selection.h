@@ -1,4 +1,4 @@
-// AC8 builds 25201480, 26002268 and 26581806. SelectTarget(bool bForcedSelect, LiveGameObject*
+// AC8 builds 25201480, 26002268, 26581806 and 27079173. SelectTarget(bool bForcedSelect, LiveGameObject*
 // OverrideTarget, bool bForceBroadcast). Only the player release call site is
 // eligible; automatic, scripted and weapon-change calls retain stock behavior.
 #include <intrin.h>
@@ -12,6 +12,7 @@ constexpr Build builds[]={
     {0x6AA0E27D,0x2195A000,0x7296f40,0x7d630cc},  // Steam build 25201480
     {0x6AD2D0A7,0x215A2000,0x7283700,0x7d529cc},  // Steam build 26002268
     {0x6AF3D2BA,0x215F4000,0x728E490,0x7D6EDAC},  // Steam build 26581806
+    {0x6B0FA083,0x217A4000,0x7287250,0x7D65E9C},  // Steam build 27079173
 };
 inline const Build* build_for(DWORD stamp,DWORD image){
     for(const auto& b:builds)if(b.stamp==stamp&&b.image==image)return &b;

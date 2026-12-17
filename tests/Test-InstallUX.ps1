@@ -56,6 +56,8 @@ Pass 'actual Setup retries wrong path and saves normalized mouse-only configurat
  if((Get-AC8GameBuild $exe) -ne '26002268'){throw 'Build 26002268 not recognized'}
  $global:AC8UXHash='388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F'
  if((Get-AC8GameBuild $exe) -ne '26581806'){throw 'Build 26581806 not recognized'}
+ $global:AC8UXHash='88BD981083B34E13BE817815C8F708E284FBDF2CA66E2E881DE3DF20362D51D1'
+ if((Get-AC8GameBuild $exe) -ne '27079173'){throw 'Build 27079173 not recognized'}
  $global:AC8UXHash='0'*64
  if($null -ne (Get-AC8GameBuild $exe)){throw 'Unknown game build accepted'}
  if($null -ne (Get-AC8GameBuild (Join-Path $w64 'missing.exe'))){throw 'Missing EXE accepted'}
@@ -69,7 +71,7 @@ Pass 'actual Setup retries wrong path and saves normalized mouse-only configurat
  }
  Expect-Code {& (Join-Path $package 'Setup.ps1')} 'GAME_BUILD'
 }
-Pass 'game builds 25201480, 26002268 and 26581806 recognized; Setup refuses any other AceCombat8.exe'
+Pass 'game builds 25201480, 26002268, 26581806 and 27079173 recognized; Setup refuses any other AceCombat8.exe'
 $ue=Join-Path $w64 'ue4ss';New-Item -ItemType Directory -Path $ue | Out-Null
 Set-Content -LiteralPath (Join-Path $ue 'AC8SourceInit-owner.txt') -Value ([guid]::NewGuid().ToString())
 & {function Read-Host {param($Prompt) return ''};Expect-Code {Repair-AC8ResidualsInteractive $package $game} 'LOADER_CONFLICT'}

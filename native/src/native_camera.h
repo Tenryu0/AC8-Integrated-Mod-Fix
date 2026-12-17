@@ -10,6 +10,8 @@ constexpr CameraBuild camera_builds[]={
     {0x6AD2D0A7,0x215A2000,0xC9BCE20,0x70B4960,0x48EF260,0x3FCABB0},  // Steam build 26002268
     // The actor RVA is an estimate from Issue #13. Its fingerprint must pass before registration.
     {0x6AF3D2BA,0x215F4000,0xC9E94E0,0x70BB590,0x48F1170,0x3FCD550,true},  // Steam build 26581806
+    // Actor inherited from live-tested 26581806 RVA 0x3FCD550 by code comparison. Fingerprint only, semantics unverified.
+    {0x6B0FA083,0x217A4000,0xC9DE080,0x70B4480,0x48ED0F0,0x3FC9EA0,true},  // Steam build 27079173
 };
 inline const CameraBuild* camera_build_for(DWORD stamp,DWORD image){
     for(const auto& b:camera_builds)if(b.stamp==stamp&&b.image==image)return &b;

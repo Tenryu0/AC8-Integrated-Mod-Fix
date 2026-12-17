@@ -2,7 +2,7 @@
 
 [English home](../../README.en.md) · [中文](../INSTALL.md)
 
-**AC8 Integrated Mod v2.5.4.1 · Community Maintained Edition · Windows x64 · Steam Build 26581806**. The launcher also recognizes builds 26002268 and 25201480 by SHA256. Offline single-player only.
+**AC8 Integrated Mod v2.5.4.2 · Community Maintained Edition · Windows x64 · Steam Build 27079173**. The launcher also recognizes builds 26581806, 26002268 and 25201480 by SHA256. Offline single-player only.
 
 ## Install or upgrade
 

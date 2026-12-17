@@ -24,6 +24,8 @@ int main(){
     assert(helmet::build_for(0x6AA0E27D,0x2195A000)&&helmet::build_for(0x6AA0E27D,0x2195A000)->site+0x14==0x7d630e0);
     const auto* season_two=helmet::build_for(0x6AF3D2BA,0x215F4000);
     assert(season_two&&season_two->select==0x728E490&&season_two->site==0x7D6EDAC);
+    const auto* december=helmet::build_for(0x6B0FA083,0x217A4000);
+    assert(december&&december->select==0x7287250&&december->site==0x7D65E9C);
     assert(!helmet::build_for(0x6AF3D2BA,0x215A2000));
     assert(!helmet::build_for(0x6AA0E27D,0x215A2000)&&helmet::release_return_rva==0x7d630e0&&helmet::select_rva==0x7296f40);
     std::array<unsigned char,0x100> image{};

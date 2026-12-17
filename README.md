@@ -1,6 +1,6 @@
-# AC8 Integrated Mod v2.5.4.1
+# AC8 Integrated Mod v2.5.4.2
 
-**社区独立维护版 · Windows x64 · Steam Build 26581806**　[English](README.en.md)
+**社区独立维护版 · Windows x64 · Steam Build 27079173**　[English](README.en.md)
 
 仅限《ACE COMBAT 8》离线单人战役，禁止用于在线或多人游戏。Tenryu0 独立维护本项目，与 CreeperUX 的官方发布无关。
 

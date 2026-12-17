@@ -3,6 +3,6 @@
   "candidateOnly": true,
   "releaseAccepted": false,
   "scope": "Community Maintained Edition. Portable deployment requires a recognized Steam executable SHA-256 and verified payload.",
-  "nativeControllerVersion": "2.5.4.1",
-  "gameBuild": "26581806"
+  "nativeControllerVersion": "2.5.4.2",
+  "gameBuild": "27079173"
 }

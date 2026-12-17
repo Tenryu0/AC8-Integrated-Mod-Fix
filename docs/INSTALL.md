@@ -1,6 +1,6 @@
 # 社区独立维护版安装、诊断与卸载
 
-适用于 **AC8 Integrated Mod v2.5.4.1**。使用 Windows x64 与 Steam Build 26581806，保留 Build 26002268 和 25201480 的识别。仅限离线单人战役。
+适用于 **AC8 Integrated Mod v2.5.4.2**。使用 Windows x64 与 Steam Build 27079173，保留 Build 26581806, 26002268 和 25201480 的识别。仅限离线单人战役。
 
 ## 安装
 

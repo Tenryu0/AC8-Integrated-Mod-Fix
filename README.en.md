@@ -1,6 +1,6 @@
-# AC8 Integrated Mod v2.5.4.1
+# AC8 Integrated Mod v2.5.4.2
 
-**Community Maintained Edition · Windows x64 · Steam Build 26581806**　[简体中文](README.md)
+**Community Maintained Edition · Windows x64 · Steam Build 27079173**　[简体中文](README.md)
 
 For the ACE COMBAT 8 offline single-player campaign only. Never use this package online or in multiplayer. Tenryu0 maintains this edition independently of CreeperUX's official releases.
 

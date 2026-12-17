@@ -1,6 +1,6 @@
 # 开发与构建
 
-当前目标为社区独立维护版 `2.5.4.1`，游戏版本单独记录在 `version.json`。上游参考为 CreeperUX 的 v2.5.3（7ca2409）。主入口是仓库根目录的 `release.bat` 或 `release.ps1`。
+当前目标为社区独立维护版 `2.5.4.2`，游戏版本单独记录在 `version.json`。上游参考为 CreeperUX 的 v2.5.3（7ca2409）。主入口是仓库根目录的 `release.bat` 或 `release.ps1`。
 
 1. 按 [Windows 环境与验收](../RELEASE.md) 配置工具链，先选菜单 2 预览，再选 1 编译和本地打包。
 2. 每次开发准备与版本对应的双语发布说明，要求见 [AGENTS.md](../AGENTS.md)。历史版本记录不随版本同步修改。
