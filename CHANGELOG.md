@@ -1,3 +1,16 @@
+## 2.6.0.0 — Community Maintained Edition
+
+- 正式统一目标运行库为官方 UE4SS 4.0.0（停止 3.0.1-1152 单独分支维护，但兼容复用用户游戏目录内已安装的官方 3.0.1-1152 或导出接口匹配的兼容运行库，不覆盖、不降级）。
+- 彻底剥离第三方 MOD 管理器（移除附加 Mod 界面、导入逻辑与 `ue4ss-mods` 目录），改为持久共享 UE4SS 架构：`IoStoreLoaderMod`、粉刷匠行动、武装包等第三方 MOD 按原作者说明手动安装至 `Game\Binaries\Win64\ue4ss\Mods\`，飞控永不接管、改写 `mods.txt` 或删除第三方文件。
+- 完善共享 UE4SS 全生命周期：首次「保存设置」自动检测并持久安装官方 UE4SS 4.0.0（含归属台账 `ac8-shared-runtime.json`），版本升级支持本地复用校验；兼容已有的 `steam_appid.txt`（`2288340`）；停用与常规恢复保留共享运行库，并新增 `Recover-Cleanup.ps1 -UninstallSharedRuntime` 在无第三方 MOD 时安全卸载共享运行库。
+- 升级原生桥接 `lua_bridge.h` 支持 UE4SS 4.0.0 与三层只读校验，`AC8MouseAim` / `AC8SourceInit` 补充 `ModRef.OnUnload` 热卸载清理；完整保留 WAR 13.8 / PEACE 2.0 飞控、F2 头瞄、F3 相机、自由视角、HUD、12 项导弹增强、自定义键位与原版 GUI。
+- Unified target runtime on official UE4SS 4.0.0 (reusing compatible existing 3.0.1-1152 or export-verified UE4SS without overwriting or downgrading). Removed the built-in third-party mod manager and adopted persistent shared UE4SS ownership so manually installed mods coexist untouched. Added native UE4SS 4.0.0 bridge verification, `ModRef.OnUnload` cleanup, `steam_appid.txt` reuse, and guarded shared-runtime uninstall while preserving all flight control, HMD, camera, HUD, missile, keybinding, and GUI features.
+
+## 2.5.4.2 — Community Maintained Edition
+
+- 支持 Steam Build 27079173 游戏识别，更新 F2 头瞄与 F3 相机地址，保留 26581806、26002268 与 25201480 支持。
+- Added Steam Build 27079173 recognition and updated F2 HMD / F3 camera addresses while retaining 26581806, 26002268, and 25201480 support.
+
 ## 2.5.4.1 — Community Maintained Edition
 
 - 社区独立维护版支持 Steam Build 26581806。恢复原版三种预设和附加 Mod 管理，新增 12 个独立分项。默认仅飞控，附加 Mod 需单独启用。修正便携启动器覆盖选择的问题。

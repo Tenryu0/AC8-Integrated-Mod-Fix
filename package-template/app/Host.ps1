@@ -77,7 +77,7 @@ try{
    Write-Host '正在下载并校验签名和哈希…'
    $report=@(Install-AC8AppUpdate $installRoot $offer $Feed -NoRegister:$NoRegister)
    Write-AC8Findings $report
-   Write-Host ('已更新到 '+$offer.Version+'。设置、键位、附加 Mod 和飞行记录都已保留；需要时可在“检查并修复”中回退到 '+$state.current+'。') -ForegroundColor Green
+   Write-Host ('已更新到 '+$offer.Version+'。设置、键位 和飞行记录都已保留；需要时可在“检查并修复”中回退到 '+$state.current+'。') -ForegroundColor Green
    if(!$NoLaunch -and ($Yes -or (Read-Host '直接回车打开启动器；输入 N 关闭') -ine 'N')){Start-AC8Launcher (Get-AC8CurrentPackage $installRoot)}
    exit 0
   }
@@ -111,7 +111,7 @@ try{
    Write-Host '卸载 AC8 Integrated'
    if(!$Yes -and (Read-Host '输入 Y 确认卸载；直接回车取消') -ine 'Y'){Write-Host '已取消。';exit 0}
    $keep=!$RemoveData
-   if(!$Yes){$keep=(Read-Host 'data 文件夹保存着设置、键位、附加 Mod、飞行记录和每次启动前的存档备份。直接回车保留；输入 D 一并删除') -ine 'D'}
+   if(!$Yes){$keep=(Read-Host 'data 文件夹保存着设置、键位、飞行记录和每次启动前的存档备份。直接回车保留；输入 D 一并删除') -ine 'D'}
    $option='"'+[IO.Path]::Combine($installRoot,'Start-AC8-From-Steam.cmd')+'" %command%'
    Set-Location -LiteralPath ([IO.Path]::GetTempPath())
    Invoke-AC8AppUninstall $installRoot $keep -NoRegister:$NoRegister

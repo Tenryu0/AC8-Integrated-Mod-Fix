@@ -1,7 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$PackageRoot,[string]$RuntimeArchive)
 $ErrorActionPreference='Stop'
 
-$releaseVersion='2.5.4.2'
+$releaseVersion='2.6.0.0'
 $gameDigests=[ordered]@{
  '25201480'='51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F'
  '26002268'='3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2'
@@ -22,6 +22,18 @@ function Assert-PristineGame {
   throw 'Fixture game directory was changed or contains residual files.'
  }
  if((Get-RealDigest $save) -ne $saveDigest){throw 'Existing save was changed.'}
+ if(Test-Path -LiteralPath (Join-Path $package 'active-session.json')){throw 'Session state was not retired.'}
+}
+function Assert-CleanSharedState {
+ foreach($rel in 'steam_appid.txt','ue4ss/AC8SourceInit-owner.txt','ue4ss/Mods/AC8MouseAim','ue4ss/Mods/AC8SourceInit'){
+  if(Test-Path -LiteralPath (Join-Path $win64 $rel)){throw "Flight-control session residual remained: $rel"}
+ }
+ if(!(Test-Path -LiteralPath (Join-Path $win64 'dwmapi.dll') -PathType Leaf) -or
+    !(Test-Path -LiteralPath (Join-Path $win64 'ue4ss/UE4SS.dll') -PathType Leaf) -or
+    !(Test-Path -LiteralPath (Join-Path $win64 'ue4ss/ac8-shared-runtime.json') -PathType Leaf)){
+  throw 'Persistent shared UE4SS runtime was unexpectedly removed.'
+ }
+ if((Get-RealDigest $exe) -ne $exeDigest -or (Get-RealDigest $save) -ne $saveDigest){throw 'Executable or save was changed.'}
  if(Test-Path -LiteralPath (Join-Path $package 'active-session.json')){throw 'Session state was not retired.'}
 }
 
@@ -53,14 +65,14 @@ foreach($row in Get-Content -LiteralPath $checksumFile -Encoding UTF8){
 }
 $allFiles=@(Get-ChildItem -LiteralPath $source -Force -File -Recurse | Where-Object FullName -ne $checksumFile)
 if($listed.Count -ne $allFiles.Count){throw 'FILES.sha256 does not cover the complete pristine package.'}
-foreach($name in @('app/Host.ps1','app/App-Core.ps1','app/Install-App.ps1','app/update-key.xml','Host.ps1','app-version.json','source','native','tests','scripts','release.ps1','release.bat','tools/compatibility','scan.bat','PORTING.md','RELEASE.md')){
+foreach($name in @('ExtraMods-Settings.ps1','ExtraMods-GUI.ps1','ExtraMods-GUI.xaml','ue4ss-mods','app/Host.ps1','app/App-Core.ps1','app/Install-App.ps1','app/update-key.xml','Host.ps1','app-version.json','source','native','tests','scripts','release.ps1','release.bat','tools/compatibility','scan.bat','PORTING.md','RELEASE.md')){
  if(Test-Path -LiteralPath (Join-Path $source $name)){throw "Unexpected optional or installed-app path $name."}
 }
-foreach($name in 'ExtraMods-Settings.ps1','ExtraMods-GUI.ps1','ExtraMods-GUI.xaml','Choose-Features.ps1','Choose-Features.cmd','ue4ss-mods/README.txt','payload/Game/Binaries/Win64/ue4ss/Mods/AC8SourceInit/Scripts/main.lua'){
+foreach($name in 'Choose-Features.ps1','Choose-Features.cmd','payload/Game/Binaries/Win64/ue4ss/Mods/AC8SourceInit/Scripts/main.lua'){
  if(!$listed.Contains($name)){throw "Missing player feature: $name"}
 }
 if(@($allFiles | Where-Object {($_.Extension -ieq '.exe' -and $_.Name -ne 'AC8 Integrated.exe') -or $_.Name -in 'report.json','report.md'}).Count){throw 'Unexpected executable or report.'}
-if(@(Get-ChildItem -LiteralPath (Join-Path $source 'ue4ss-mods') -Force | Where-Object Name -ne 'README.txt').Count){throw 'Unexpected third-party add-on.'}
+
 . (Join-Path $source 'Feature-Settings.ps1')
 $defaults=Read-FeatureSettings (Join-Path $source 'features.ini')
 if($defaults.MissileEnhancement -or $defaults.ExtraModsEnabled){throw 'Optional features were enabled by default.'}
@@ -180,8 +192,8 @@ try {
  $fixtureState.GameDigest='0'*64
  Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1') -CheckOnly} 'build mismatch'
  $fixtureState.GameDigest=$gameDigests['27079173']
- Assert-PristineGame
- Write-Host 'PASS all three executable digests, unknown game refusal, Steam discovery, manual setup and read-only preflight'
+ Assert-CleanSharedState
+ Write-Host 'PASS all executable digests, unknown game refusal, Steam discovery, persistent shared UE4SS setup and read-only preflight'
 
  # An old installed-app cache and opt-in switch must not become update/repair sources.
  $legacyCache=Join-Path $package 'data/update-cache/2.5.3'
@@ -210,7 +222,7 @@ try {
  if((Get-RealDigest $localDll) -ne $tamperedDigest -or (Get-RealDigest $cacheDll) -ne $cacheDigest -or $fixtureState.NetworkAttempts){
   throw 'Modified package triggered update, repair or cache replacement.'
  }
- Assert-PristineGame
+ Assert-CleanSharedState
  Copy-Item -LiteralPath $sourceDll -Destination $localDll -Force
  Write-Host 'PASS upstream channel, update actions and changed DLL refused without cache heal or network access'
 
@@ -226,7 +238,7 @@ try {
  Add-Content -LiteralPath $localSpec -Value '-- changed fixture'
  Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1') -CheckOnly} 'hash'
  Copy-Item -LiteralPath (Join-Path $source $sourceSpec) -Destination $localSpec -Force
- Assert-PristineGame
+ Assert-CleanSharedState
  $legacyMods=Join-Path $package 'ue4ss-mods/OldExtraMod/Scripts'
  New-Item -ItemType Directory -Path $legacyMods -Force | Out-Null
  [IO.File]::WriteAllText((Join-Path $legacyMods 'main.lua'),'-- Old add-on fixture.')
@@ -237,6 +249,13 @@ try {
   $mouseMod=Join-Path $installedRoot 'Mods/AC8MouseAim'
   if((Get-RealDigest (Join-Path $mouseMod 'Scripts/ac8_mouse_aim_010.dll')) -ne $dllDigest){throw 'Staged mod is not the verified new DLL.'}
   $modFolders=@(Get-ChildItem -LiteralPath (Join-Path $installedRoot 'Mods') -Directory | Where-Object Name -ne 'shared')
+  if($case.Persistent){
+   foreach($file in $foreign.Keys){
+    if((Get-RealDigest $file) -ne $foreign[$file]){throw "Foreign file changed at launch: $file"}
+   }
+   if(!(Test-Path (Join-Path $mouseMod 'enabled.txt'))){throw 'Missing UE4SS enable flag'}
+   [IO.File]::WriteAllText((Join-Path $installedRoot 'Mods/OperationPainter/live.txt'),'runtime data')
+  }
   $actualNames=@($modFolders | ForEach-Object {$_.Name})
   if(Compare-Object $case.Mods $actualNames){throw "Unexpected staged modules: $actualNames"}
   if($case.Mode -ne 'none'){
@@ -261,18 +280,18 @@ try {
   @{Mode='none';Mods=@('AC8MouseAim')},
   @{Mode='guidance';Selection='guidance';Fields=32;Mods=@('AC8MouseAim','AC8SourceInit')},
   @{Mode='full';Selection='full';Fields=375;Mods=@('AC8MouseAim','AC8SourceInit')},
-  @{Mode='custom';Selection='custom:guidance,visuals';Fields=32;Mods=@('AC8MouseAim','AC8SourceInit','OldExtraMod')}
+  @{Mode='custom';Selection='custom:guidance,visuals';Fields=32;Mods=@('AC8MouseAim','AC8SourceInit')}
  )
  foreach($case in $cases){
   $settings=@("missile_mode=$($case.Mode)")
   if($case.Mode -eq 'custom'){$settings+=@('missile_options=guidance,visuals','extra_mods=1')}
   Set-Content -LiteralPath $featureFile -Value $settings -Encoding ASCII
   & (Join-Path $package 'Launch-Offline.ps1')
-  Assert-PristineGame
+  Assert-CleanSharedState
  }
  $fixtureState.InterruptLaunch=$true
  Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1')} 'FIXTURE_START_INTERRUPTED'
- Assert-PristineGame
+ Assert-CleanSharedState
  if($fixtureState.LaunchAttempts -ne ($cases.Count+1) -or $fixtureState.NetworkAttempts){throw 'Unexpected launch or network attempt.'}
  $sessions=Join-Path $package 'sessions'
  if(@(Get-ChildItem -LiteralPath $sessions -Filter 'UE4SS.log' -File -Recurse).Count -lt 1 -or
@@ -284,13 +303,57 @@ try {
  $global:LASTEXITCODE=0
  & $modeScript -Action Disable -Root $package
  if($LASTEXITCODE -or !(Test-Path -LiteralPath $flag -PathType Leaf)){throw 'Disable entry did not write the portable mode marker.'}
+ Assert-CleanSharedState
  Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1')} 'Mod disabled|停用'
+ # With persistent shared dwmapi.dll present, CheckOriginal must refuse certifying vanilla launch.
  & $modeScript -Action CheckOriginal -Root $package
- if($LASTEXITCODE){throw 'Clean disabled session was refused for original launch.'}
+ if(!$LASTEXITCODE){throw 'CheckOriginal must refuse while shared dwmapi.dll is present.'}
+ $global:LASTEXITCODE=0
  & $modeScript -Action Enable -Root $package
  if($LASTEXITCODE -or (Test-Path -LiteralPath $flag)){throw 'Enable entry did not clear the mode marker.'}
+ Assert-CleanSharedState
+ Write-Host 'PASS disable blocks Mod deployment, preserves shared UE4SS, refuses vanilla certification while dwmapi.dll exists, and enables again'
+ # Two user-managed mods, a shared dependency and a hand-edited list coexisting with persistent shared UE4SS.
+ $ue=Join-Path $win64 'ue4ss'
+ $foreign=@{}
+ foreach($rel in 'Mods/OperationPainter/Scripts/main.lua','Mods/IoStoreLoaderMod/dlls/main.dll','Mods/shared/UEHelpers/UEHelpers.lua','Mods/mods.txt','UE4SS-settings.ini'){
+  $file=Join-Path $ue $rel
+  [void][IO.Directory]::CreateDirectory((Split-Path $file -Parent))
+  [IO.File]::WriteAllText($file,"; keep comment`r`nOperationPainter : 1`r`nIoStoreLoaderMod : 1`r`n")
+  $foreign[$file]=Get-RealDigest $file
+ }
+ foreach($rel in 'dwmapi.dll','ue4ss/UE4SS.dll'){
+  $foreign[(Join-Path $win64 $rel)]=Get-RealDigest (Join-Path $win64 $rel)
+ }
+ $case=@{Mode='none';Persistent=$true;Mods=@('AC8MouseAim','OperationPainter','IoStoreLoaderMod')}
+ Set-Content $featureFile 'missile_mode=none' -Encoding ASCII
+ $fixtureState.InterruptLaunch=$false
+ & (Join-Path $package 'Launch-Offline.ps1')
+ $fixtureState.InterruptLaunch=$true
+ Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1')} 'FIXTURE_START_INTERRUPTED'
+ foreach($file in $foreign.Keys){
+  if((Get-RealDigest $file) -ne $foreign[$file]){throw "Changed after cleanup: $file"}
+ }
+ if([IO.File]::ReadAllText((Join-Path $ue 'Mods/OperationPainter/live.txt')) -ne 'runtime data'){throw 'New file lost'}
+ foreach($rel in 'Mods/AC8MouseAim','Mods/AC8SourceInit','AC8SourceInit-owner.txt'){
+  if(Test-Path (Join-Path $ue $rel)){throw "Session residual $rel"}
+ }
+ if(Get-ChildItem (Join-Path $package 'cleanup-backups') -Recurse -Directory | Where-Object Name -in 'OperationPainter','IoStoreLoaderMod'){throw 'Foreign data in backup'}
+ # Shared runtime uninstall must refuse while third-party mods exist.
+ Assert-Refusal {& (Join-Path $package 'Recover-Cleanup.ps1') -GameRoot $game -UninstallSharedRuntime} '第三方 MOD'
+ # Remove third-party mods manually, then verify clean shared-runtime uninstall restores pristine Win64 & vanilla CheckOriginal passes.
+ Remove-Item -LiteralPath (Join-Path $ue 'Mods/OperationPainter'),(Join-Path $ue 'Mods/IoStoreLoaderMod') -Recurse -Force
+ & (Join-Path $package 'Recover-Cleanup.ps1') -GameRoot $game -UninstallSharedRuntime
  Assert-PristineGame
- Write-Host 'PASS disable blocks Mod deployment, authorizes the clean Steam path, and enables again'
+ & $modeScript -Action Disable -Root $package
+ & $modeScript -Action CheckOriginal -Root $package
+ if($LASTEXITCODE){throw 'Clean disabled session without shared UE4SS was refused for original launch.'}
+ & $modeScript -Action Enable -Root $package
+ # Re-install via Setup, then verify tampered UE4SS.dll is refused.
+ & (Join-Path $package 'Setup.ps1')
+ Add-Content -LiteralPath (Join-Path $ue 'UE4SS.dll') -Value 'wrong runtime'
+ Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1') -CheckOnly} 'UE4SS.dll|冲突'
+ Write-Host 'PASS manual mods, shared helper, mods.txt, persistent UE4SS coexistence, uninstall protection, clean uninstall and mismatch refusal'
 } finally {
  foreach($key in $savedEnvironment.Keys){[Environment]::SetEnvironmentVariable($key,$savedEnvironment[$key],'Process')}
  if(Test-Path -LiteralPath $fixture){Remove-Item -LiteralPath $fixture -Recurse -Force}

@@ -2,7 +2,7 @@
   "deploymentAllowed": true,
   "candidateOnly": true,
   "releaseAccepted": false,
-  "scope": "Community Maintained Edition. Portable deployment requires a recognized Steam executable SHA-256 and verified payload.",
-  "nativeControllerVersion": "2.5.4.2",
+  "scope": "Community Maintained Edition (UE4SS 4.0.0 Shared Runtime Candidate). Offline single-player only.",
+  "nativeControllerVersion": "2.6.0.0",
   "gameBuild": "27079173"
 }

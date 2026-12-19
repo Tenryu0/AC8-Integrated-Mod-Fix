@@ -323,3 +323,13 @@ else
     end)
     notice("Loaded. Offline controller will activate after entering a mission.")
 end
+-- UE4SS 4.0.0+ hot-reload/unload cleanup hook.
+if type(ModRef) == "table" and type(ModRef.OnUnload) == "function" then
+    pcall(function()
+        ModRef.OnUnload(function()
+            pcall(aim_camera.restore)
+            pcall(release_native)
+            notice("Unloaded cleanly via ModRef.OnUnload.")
+        end)
+    end)
+end

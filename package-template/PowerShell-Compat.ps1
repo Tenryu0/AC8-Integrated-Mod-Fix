@@ -44,7 +44,7 @@ function Assert-AC8PortableLayout([string]$PackageRoot){
  }
 }
 # Installed app (2.5.0): <install>\versions\<version>\ is a complete package marked by app-version.json; user data
-# (settings, sessions, backups, diagnostics, ue4ss-mods) is shared in <install>\data and Steam starts the fixed entry
+# (settings, sessions, backups, diagnostics) is shared in <install>\data and Steam starts the fixed entry
 # <install>\Start-AC8-From-Steam.cmd. Without the marker the package is portable and keeps its data in its own folder.
 function Get-AC8AppInfo([string]$PackageRoot){
  $package=[IO.Path]::GetFullPath($PackageRoot).TrimEnd('\','/')

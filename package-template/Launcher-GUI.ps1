@@ -7,7 +7,6 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System
 . (Join-Path $PSScriptRoot 'Gui-Core.ps1')
 . (Join-Path $PSScriptRoot 'CreeperUX-Theme.ps1')
 . (Join-Path $PSScriptRoot 'Keybindings-GUI.ps1')
-. (Join-Path $PSScriptRoot 'ExtraMods-GUI.ps1')
 . (Join-Path $PSScriptRoot 'MouseAim-Settings.ps1')
 Assert-AC8PortableLayout $PSScriptRoot
 $script:dataRoot=Get-AC8DataRoot $PSScriptRoot
@@ -23,7 +22,7 @@ $script:themeMode=$Theme
 Set-CreeperUXTheme $window $script:themeMode
 Set-AC8WindowIcon $window
 $script:controls=@{}
-foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Save','Start','CopyOption','LaunchOption','Recover','OpenLogs','StatusTitle','StatusMessage','StatusCard','BusyBar','PreviewRoot','ThemeToggle','StatusMark','ModeDescription','Detect','GameCandidates','SteamCandidates','PackageVersion','DisableMod','EnableMod','Keybindings','FlightRecording','MouseOnly','GuidanceOnly','FullInstall','FeatureGrid','PresetButtons','ExtraMods','ExtraModsEnabled'){
+foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Save','Start','CopyOption','LaunchOption','Recover','OpenLogs','StatusTitle','StatusMessage','StatusCard','BusyBar','PreviewRoot','ThemeToggle','StatusMark','ModeDescription','Detect','GameCandidates','SteamCandidates','PackageVersion','DisableMod','EnableMod','Keybindings','FlightRecording','MouseOnly','GuidanceOnly','FullInstall','FeatureGrid','PresetButtons'){
  $script:controls[$name]=$window.FindName($name)
  if(!$script:controls[$name]){throw "缺少界面控件 $name"}
 }
@@ -50,7 +49,7 @@ foreach($key in (Get-AC8FeatureGroups).Keys){
 function Get-AC8GuiSelection {
  $keys=@($script:featureBoxes.Keys | Where-Object {$script:featureBoxes[$_].IsChecked})
  $mode=if($keys.Count){'custom'}else{'none'}
- return New-AC8FeatureSelection $mode $keys ([bool]$script:controls.ExtraModsEnabled.IsChecked)
+ return New-AC8FeatureSelection $mode $keys
 }
 function Update-AC8FeatureSummary {
  $selection=Get-AC8GuiSelection
@@ -69,15 +68,8 @@ function Set-AC8GuiSelection($Selection){
 $script:controls.MouseOnly.Add_Click({Set-AC8GuiSelection (New-AC8FeatureSelection none)})
 $script:controls.GuidanceOnly.Add_Click({Set-AC8GuiSelection (New-AC8FeatureSelection guidance)})
 $script:controls.FullInstall.Add_Click({Set-AC8GuiSelection (New-AC8FeatureSelection full)})
-$script:controls.ExtraMods.Add_Click({
- try{
-  if((Get-Process AceCombat8 -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath (Join-Path $script:dataRoot 'active-session.json'))){throw '请先退出游戏并等待清理。'}
-  Show-AC8ExtraModsDialog $script:dataRoot $window $script:themeMode
-  Set-AC8GuiStatus '附加 Mod' '需要加载时请勾选“加载附加 Mod”并保存设置。'
- }catch{Set-AC8GuiStatus '无法管理附加 Mod' $_.Exception.Message $false}
-})
 function Set-AC8GuiBusy([bool]$Busy){
- foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Detect','Save','Start','Recover','GameCandidates','SteamCandidates','DisableMod','EnableMod','Keybindings','FlightRecording','FeatureGrid','PresetButtons','ExtraMods','ExtraModsEnabled'){$script:controls[$name].IsEnabled=!$Busy}
+ foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Detect','Save','Start','Recover','GameCandidates','SteamCandidates','DisableMod','EnableMod','Keybindings','FlightRecording','FeatureGrid','PresetButtons'){$script:controls[$name].IsEnabled=!$Busy}
  $script:controls.BusyBar.IsIndeterminate=[Windows.SystemParameters]::ClientAreaAnimation
  $script:controls.BusyBar.Value=50
  $script:controls.BusyBar.Visibility=if($Busy){'Visible'}else{'Collapsed'}
@@ -90,7 +82,7 @@ function Start-AC8GuiWork([string]$Action,[bool]$Confirm=$false){
   $script:worker=[PowerShell]::Create()
   [void]$script:worker.AddCommand((Join-Path $PSScriptRoot 'Gui-Worker.ps1')).AddParameter('Action',$Action).AddParameter('Root',$PSScriptRoot).AddParameter('GamePath',$script:controls.GamePath.Text).AddParameter('SteamPath',$script:controls.SteamPath.Text).AddParameter('ConfirmRecovery',$Confirm)
   $selection=Get-AC8GuiSelection
-  [void]$script:worker.AddParameter('MissileMode',$selection.MissileMode).AddParameter('ExtraModsEnabled',$selection.ExtraModsEnabled)
+  [void]$script:worker.AddParameter('MissileMode',$selection.MissileMode)
   if($selection.MissileMode -eq 'custom'){[void]$script:worker.AddParameter('MissileOptions',[string[]]$selection.Options)}
   $script:async=$script:worker.BeginInvoke()
   $timer.Start()
@@ -256,7 +248,6 @@ if($RenderPreview){
 }
 try{
  $savedSelection=Read-FeatureSettings (Join-Path $script:dataRoot 'features.ini')
- $script:controls.ExtraModsEnabled.IsChecked=$savedSelection.ExtraModsEnabled
  Set-AC8GuiSelection $savedSelection
  $script:controls.GamePath.Text=Get-AC8GuiSavedPath $PSScriptRoot 'game-path.txt'
  $script:controls.SteamPath.Text=Get-AC8GuiSavedPath $PSScriptRoot 'steam-path.txt'

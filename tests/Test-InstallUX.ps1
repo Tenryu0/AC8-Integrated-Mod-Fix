@@ -73,12 +73,17 @@ Pass 'actual Setup retries wrong path and saves normalized mouse-only configurat
 }
 Pass 'game builds 25201480, 26002268, 26581806 and 27079173 recognized; Setup refuses any other AceCombat8.exe'
 $ue=Join-Path $w64 'ue4ss';New-Item -ItemType Directory -Path $ue | Out-Null
+$manual=Join-Path $ue 'Mods/OperationPainter/Scripts'
+[void][IO.Directory]::CreateDirectory($manual)
+[IO.File]::WriteAllText((Join-Path $manual 'main.lua'),'keep')
+if(@(Get-AC8Residuals $game $package).Count){throw 'Passive mod flagged as residual'}
 Set-Content -LiteralPath (Join-Path $ue 'AC8SourceInit-owner.txt') -Value ([guid]::NewGuid().ToString())
 & {function Read-Host {param($Prompt) return ''};Expect-Code {Repair-AC8ResidualsInteractive $package $game} 'LOADER_CONFLICT'}
 if(!(Test-Path -LiteralPath $ue)){throw 'Cancelled recovery removed files'}
 Pass 'residual recovery cancellation keeps existing files'
 & {function Read-Host {param($Prompt) return 'RECOVER'};Repair-AC8ResidualsInteractive $package $game}
-if(Test-Path -LiteralPath $ue){throw 'Confirmed recovery did not clear owned directory'}
+if(Test-Path (Join-Path $ue 'AC8SourceInit-owner.txt')){throw 'Owned marker retained'}
+if([IO.File]::ReadAllText((Join-Path $manual 'main.lua')) -ne 'keep'){throw 'Manual mod lost'}
 if(!(Test-Path -LiteralPath (Join-Path $package 'cleanup-backups'))){throw 'Recovery backup absent'}
 Pass 'confirmed historical recovery integrated with setup helper'
 # 2.4.3: a session without flight records (flight_recording=0) skips the optional analysis before probing Python.

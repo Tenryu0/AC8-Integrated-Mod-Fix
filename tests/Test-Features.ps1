@@ -25,7 +25,7 @@ foreach($key in $groups.Keys){
 }
 foreach($bad in 'missile_mode=custom',"missile_mode=none`nmissile_options=guidance","missile_mode=custom`nmissile_options=speed,speed",
  "missile_mode=custom`nmissile_options=speed,,assist","missile_mode=custom`nmissile_options=a'","missile_mode=custom`nmissile_options=invalid",
- "extra_mods=1`nextra_mods=0",'extra_mods=yes','other=1'){
+ 'other=1'){
  Set-Content -LiteralPath $cfg -Value $bad -Encoding UTF8
  $caught=$false;try{$null=Read-FeatureSettings $cfg}catch{$caught=$true}
  if(!$caught){throw "Invalid custom setting accepted: $bad"}
@@ -97,11 +97,11 @@ foreach($choice in @('1','2','3','')){
 }
 & {
  $answers=[Collections.Generic.Queue[string]]::new()
- foreach($answer in '5','4','12，1'){$answers.Enqueue($answer)}
+ foreach($answer in '4','12，1'){$answers.Enqueue($answer)}
  function Read-Host {param($Prompt) return $answers.Dequeue()}
  & (Join-Path $tempRoot 'Choose-Features.ps1')
  $result=Read-FeatureSettings (Join-Path $tempRoot 'features.ini')
- if($result.MissileMode -ne 'custom' -or ($result.Options -join ',') -ne 'guidance,visuals' -or !$result.ExtraModsEnabled){throw 'Custom menu round trip failed'}
+ if($result.MissileMode -ne 'custom' -or ($result.Options -join ',') -ne 'guidance,visuals' -or $result.ExtraModsEnabled){throw 'Custom menu round trip failed'}
 }
 $before=Get-Content (Join-Path $tempRoot 'features.ini') -Raw
 $global:AC8TestChoice='bad';$caught=$false;try{& (Join-Path $tempRoot 'Choose-Features.ps1')}catch{$caught=$true}

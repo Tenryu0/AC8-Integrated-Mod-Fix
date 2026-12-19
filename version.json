@@ -1,12 +1,12 @@
 {
-  "version": "2.5.4.2",
+  "version": "2.6.0.0",
   "status": "community-maintained",
   "edition": "Community Maintained Edition",
   "game_build": "27079173",
   "game_sha256": "88BD981083B34E13BE817815C8F708E284FBDF2CA66E2E881DE3DF20362D51D1",
   "steam_app_id": 2288340,
-  "native_controller_version": "2.5.4.2 (WAR 13.8)",
-  "functional_baseline": "2.4.2",
+  "native_controller_version": "2.6.0.0 (WAR 13.8)",
+  "functional_baseline": "2.5.4.2",
   "release_approved": false,
   "control_modes": {
     "0": "PEACE (CLASSIC 2.0, unchanged)",

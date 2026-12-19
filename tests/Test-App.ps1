@@ -70,7 +70,7 @@ $v250=Join-Path $install 'versions\2.5.0';$data=Join-Path $install 'data'
 foreach($pair in @(@('Host.ps1','Host.ps1'),@('App-Core.ps1','App-Core.ps1'),@('Start-AC8-From-Steam.cmd','Start-AC8-From-Steam.cmd'),@('update-key.xml','trust\update-key.xml'))){
  Assert-True ((Get-FileHash (Join-Path $v250 ('app\'+$pair[0]))).Hash -eq (Get-FileHash (Join-Path $install $pair[1])).Hash) ('host file '+$pair[1])
 }
-foreach($name in 'MouseAim-Settings.ini','Keybindings.ini','features.ini','game-path.txt','steam-path.txt','ue4ss-mods\README.txt','migrations.json','update-cache\2.5.0\package.json','update-cache\2.5.0\AC8-Integrated-v2.5.0-share.zip'){Assert-True (Test-Path -LiteralPath (Join-Path $data $name)) ('data missing '+$name)}
+foreach($name in 'MouseAim-Settings.ini','Keybindings.ini','features.ini','game-path.txt','steam-path.txt','migrations.json','update-cache\2.5.0\package.json','update-cache\2.5.0\AC8-Integrated-v2.5.0-share.zip'){Assert-True (Test-Path -LiteralPath (Join-Path $data $name)) ('data missing '+$name)}
 $option='"'+(Join-Path $install 'Start-AC8-From-Steam.cmd')+'" %command%'
 Assert-True ((Get-Content -LiteralPath (Join-Path $data 'Steam-Launch-Option.txt') -Raw -Encoding UTF8).Trim() -eq $option) 'launch option file'
 Assert-True (!@(Get-AC8PackageFileProblems $v250).Count) 'installed version files'
@@ -133,7 +133,7 @@ $values=Read-MouseSettings (Join-Path $data2 'MouseAim-Settings.ini')
 Assert-True ($values.sensitivity -eq 0.23 -and $values.control_mode -eq 3) 'imported sensitivity kept, PEACE migrated to WAR'
 Assert-True ((Get-Content -LiteralPath (Join-Path $data2 'features.ini') -Raw) -match 'missile_mode=none') 'imported features'
 Assert-True ((Read-AC8Keybindings (Join-Path $data2 'Keybindings.ini')).free_look -eq 'C' -and @(Get-ChildItem -LiteralPath (Join-Path $data2 'repair-backups') -Recurse -Filter 'Keybindings.ini').Count -eq 1) 'conflicting imported keybindings rebuilt with a backup'
-Assert-True (Test-Path -LiteralPath (Join-Path $data2 'ue4ss-mods\TestMod\Scripts\main.lua')) 'imported extra mod'
+Assert-True (!(Test-Path -LiteralPath (Join-Path $data2 'ue4ss-mods'))) 'Unexpected third-party import'
 foreach($file in Get-ChildItem -LiteralPath $portable -Recurse -File){Assert-True ($before[$file.FullName] -eq (Get-FileHash $file.FullName).Hash) ('portable file changed: '+$file.FullName)}
 Assert-True (@(Get-ChildItem -LiteralPath $portable -Recurse -File).Count -eq $before.Count) 'portable package gained files'
 $checks++

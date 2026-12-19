@@ -4,7 +4,7 @@ function Get-Process {param($Name,$ErrorAction) return $null}
 $repo=Split-Path $PSScriptRoot -Parent
 . (Join-Path $repo 'package-template/Cleanup-Core.ps1')
 $runtime=Get-Content -LiteralPath (Join-Path $repo 'runtime-dependencies.json') -Raw | ConvertFrom-Json
-if($AC8LoaderHash -ne $runtime.files[0].sha256){throw 'Historical loader hash differs from pinned runtime'}
+if($runtime.files[0].sha256 -notin $AC8LoaderHashes){throw 'Historical loader hash differs from pinned runtime'}
 $root=Join-Path $repo ('native/test-runtime/cleanup-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $passed=0
@@ -14,13 +14,14 @@ function New-Fixture([string]$Name){
  Set-Content -LiteralPath (Join-Path $w64 'AceCombat8.exe') -Value 'fixture only'
  $id=[guid]::NewGuid().ToString()
  Set-Content -LiteralPath (Join-Path $ue 'AC8SourceInit-owner.txt') -Value $id
- Set-Content -LiteralPath (Join-Path $ue 'sample.txt') -Value 'runtime data'
+ New-Item -ItemType Directory -Path (Join-Path $ue 'Mods/AC8MouseAim') -Force | Out-Null
+ Set-Content -LiteralPath (Join-Path $ue 'Mods/AC8MouseAim/sample.txt') -Value 'runtime data'
  Set-Content -LiteralPath (Join-Path $w64 'dwmapi.dll') -Value 'fixture loader'
  Set-Content -LiteralPath (Join-Path $w64 'steam_appid.txt') -Value '2288340' -Encoding ASCII
  $files=@('dwmapi.dll','steam_appid.txt' | ForEach-Object {[pscustomobject]@{Name=$_;SHA256=(Get-FileHash -LiteralPath (Join-Path $w64 $_)).Hash}})
  return [pscustomobject]@{Game=$game;W64=$w64;UE=$ue;Backup=(Join-Path $base 'backups');State=[pscustomobject]@{Win64=$w64;Id=$id;Files=$files;Results=(Join-Path $base 'missing-results')}}
 }
-function Assert-Clean($f){foreach($n in 'dwmapi.dll','ue4ss','steam_appid.txt'){if(Test-Path -LiteralPath (Join-Path $f.W64 $n)){throw "Residual $n"}}}
+function Assert-Clean($f){foreach($n in 'dwmapi.dll','ue4ss/Mods/AC8MouseAim','ue4ss/AC8SourceInit-owner.txt','steam_appid.txt'){if(Test-Path -LiteralPath (Join-Path $f.W64 $n)){throw "Residual $n"}}}
 function Expect-Refusal($Action,[string]$Reason){
  $caught=$false;try{& $Action}catch{if($_.Exception.Message -notlike "*$Reason*"){throw};$caught=$true}
  if(!$caught){throw "Expected refusal: $Reason"}
@@ -28,7 +29,7 @@ function Expect-Refusal($Action,[string]$Reason){
 function Pass([string]$Name){$script:passed++;Write-Host "PASS $Name"}
 $f=New-Fixture 'normal';$a=Invoke-AC8Cleanup $f.Game $f.Backup $f.State
 Assert-Clean $f
-if(!(Test-Path -LiteralPath (Join-Path $a 'ue4ss/sample.txt'))){throw 'Backup missing'}
+if(!(Test-Path -LiteralPath (Join-Path $a 'ue4ss/Mods/AC8MouseAim/sample.txt'))){throw 'Backup missing'}
 if((Get-Content -LiteralPath (Join-Path $a 'cleanup-report.json') -Raw | ConvertFrom-Json).Status -ne 'complete'){throw 'Report incomplete'}
 Pass 'normal cleanup, verified backup and completion report'
 $null=Invoke-AC8Cleanup $f.Game $f.Backup $f.State;Assert-Clean $f;Pass 'repeat completed cleanup'
@@ -44,14 +45,16 @@ $f=New-Fixture 'tamper';Add-Content -LiteralPath (Join-Path $f.W64 'dwmapi.dll')
 Expect-Refusal {Invoke-AC8Cleanup $f.Game $f.Backup $f.State} 'file changed'
 if(!(Test-Path -LiteralPath $f.UE)){throw 'Mutation before validation'};Pass 'changed DLL blocks all mutation'
 $f=New-Fixture 'unrecorded';$f.State.Files=@()
-# Substitute only the fixture loader hash; pin equality was verified above.
-$originalHash=$AC8LoaderHash;$AC8LoaderHash=(Get-FileHash -LiteralPath (Join-Path $f.W64 'dwmapi.dll')).Hash
-$null=Invoke-AC8Cleanup $f.Game $f.Backup $f.State;Assert-Clean $f;Pass 'unrecorded recognized DLL and AppID recovered'
-$f=New-Fixture 'historical';$null=Invoke-AC8Cleanup $f.Game $f.Backup -RecoverHistorical;Assert-Clean $f;Pass 'historical recovery without package state'
-$f=New-Fixture 'unknown-dll';$AC8LoaderHash=$originalHash
-Expect-Refusal {Invoke-AC8Cleanup $f.Game $f.Backup -RecoverHistorical} 'Unknown dwmapi';Pass 'unknown historical loader retained'
-$f=New-Fixture 'other-mod';New-Item -ItemType Directory -Path (Join-Path $f.UE 'Mods/AnotherMod') -Force | Out-Null
-Expect-Refusal {Invoke-AC8Cleanup $f.Game $f.Backup -RecoverHistorical} 'Other UE4SS mods';Pass 'historical directory with other mods retained'
+Expect-Refusal {Invoke-AC8Cleanup $f.Game $f.Backup $f.State} 'No ownership record'
+Pass 'unrecorded external loader retained'
+$f=New-Fixture 'other-mod'
+New-Item -ItemType Directory -Path (Join-Path $f.UE 'Mods/AnotherMod') -Force | Out-Null
+$null=Invoke-AC8Cleanup $f.Game $f.Backup -RecoverHistorical
+foreach($path in 'ue4ss/Mods/AnotherMod','dwmapi.dll','steam_appid.txt'){
+ if(!(Test-Path (Join-Path $f.W64 $path))){throw "Unrecorded file removed: $path"}
+}
+if(Test-Path (Join-Path $f.UE 'Mods/AC8MouseAim')){throw 'Owned mod not recovered'}
+Pass 'historical recovery leaves unrelated mods and unrecorded runtime intact'
 $f=New-Fixture 'check';$null=Invoke-AC8Cleanup $f.Game $f.Backup $f.State -CheckOnly
 if(!(Test-Path -LiteralPath $f.UE) -or (Test-Path -LiteralPath $f.Backup)){throw 'CheckOnly mutated files'};Pass 'read-only check'
 $f=New-Fixture 'inside-backup';Expect-Refusal {Invoke-AC8Cleanup $f.Game (Join-Path $f.Game 'backup') $f.State} 'outside the game';Pass 'backup path boundary'
@@ -101,15 +104,15 @@ $before=$env:LOCALAPPDATA
 try{$env:LOCALAPPDATA=Join-Path $root 'nonexistent-saves'; & (Join-Path $package 'Launch-Offline.ps1') -CleanupOnly | Out-Null}finally{$env:LOCALAPPDATA=$before}
 Assert-Clean $f
 $copy=Join-Path $f.State.Results 'runtime-copy'
-if(!(Test-Path -LiteralPath (Join-Path $copy 'Mods/AC8MouseAim/Logs/MouseAim-00001.log')) -or !(Test-Path -LiteralPath (Join-Path $copy 'sample.txt'))){throw 'Session archive lost runtime logs'}
+if(!(Test-Path -LiteralPath (Join-Path $copy 'Mods/AC8MouseAim/Logs/MouseAim-00001.log')) -or !(Test-Path -LiteralPath (Join-Path $copy 'Mods/AC8MouseAim/sample.txt'))){throw 'Session archive lost runtime logs'}
 if(@(Get-ChildItem -LiteralPath $copy -Recurse -File -Filter '*.dll').Count){throw 'Session archive still copies DLLs'}
 $parsed=Get-Content -LiteralPath (Join-Path $f.State.Results 'runtime-dll-hashes.json') -Raw | ConvertFrom-Json;$hashes=@($parsed)   # PS 5.1: assign first, @() of the pipeline would nest the array
-if($hashes.Count -ne 2 -or @($hashes | Where-Object {$_.Path -like '*ac8_mouse_aim_010.dll' -and $_.SHA256 -eq $dllHash}).Count -ne 1){throw 'DLL hashes not recorded'}
+if($hashes.Count -ne 1 -or @($hashes | Where-Object {$_.Path -like '*ac8_mouse_aim_010.dll' -and $_.SHA256 -eq $dllHash}).Count -ne 1){throw 'DLL hashes not recorded'}
 Pass 'session archive keeps logs, records DLL hashes instead of DLL copies'
 # On Windows a junction requires no developer mode or symlink privilege.
 $f=New-Fixture 'junction';$outside=Join-Path $root 'outside';New-Item -ItemType Directory -Path $outside | Out-Null
 Set-Content -LiteralPath (Join-Path $outside 'keep.txt') -Value 'keep'
-New-Item -ItemType $(if([IO.Path]::DirectorySeparatorChar -eq '\'){'Junction'}else{'SymbolicLink'}) -Path (Join-Path $f.UE 'linked') -Target $outside | Out-Null
+New-Item -ItemType $(if([IO.Path]::DirectorySeparatorChar -eq '\'){'Junction'}else{'SymbolicLink'}) -Path (Join-Path $f.UE 'Mods/AC8MouseAim/linked') -Target $outside | Out-Null
 Expect-Refusal {Invoke-AC8Cleanup $f.Game $f.Backup $f.State} 'Filesystem link'
 if(!(Test-Path -LiteralPath (Join-Path $outside 'keep.txt'))){throw 'Junction target changed'}
 Pass 'junction refused without traversing or changing target'
@@ -120,6 +123,7 @@ Copy-Item -LiteralPath (Join-Path $repo 'package-template') -Destination $packag
 foreach($n in 'tools','models'){Copy-Item -LiteralPath (Join-Path $repo $n) -Destination $package -Recurse}
 $payload=Join-Path $package 'payload'
 Set-Content -LiteralPath (Join-Path $payload 'Game/Binaries/Win64/dwmapi.dll') -Value 'fixture loader'
+Set-Content -LiteralPath (Join-Path $payload 'Game/Binaries/Win64/ue4ss/UE4SS.dll') -Value 'fixture runtime'
 $native=Join-Path $payload 'Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ac8_mouse_aim_010.dll'
 Set-Content -LiteralPath $native -Value 'fixture MouseAim DLL'
 @{release_channel='community-portable';native_sha256=(Get-AC8FileHash -LiteralPath $native).Hash} |
@@ -137,15 +141,12 @@ try {
    if([IO.Path]::GetFileName($LiteralPath) -eq 'AceCombat8.exe'){return [pscustomobject]@{Hash='51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F'}}
    Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $LiteralPath
   }
-  function Copy-Item {param($LiteralPath,$Destination,[switch]$Recurse,[switch]$Force)
-   Microsoft.PowerShell.Management\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Recurse:$Recurse -Force:$Force
-   if([IO.Path]::GetFileName($LiteralPath) -eq 'dwmapi.dll' -and $Destination -eq $f.W64){
-    $s=Get-Content -LiteralPath (Join-Path $package 'active-session.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    if(@($s.Files | Where-Object Name -eq 'dwmapi.dll').Count -ne 1){throw 'Deployment intent was not recorded'}
-    throw 'TEST_AFTER_DLL_COPY'
-   }
+  function Start-Process {
+   $s=Get-Content -LiteralPath (Join-Path $package 'active-session.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+   if(@($s.Files | Where-Object Name -eq 'dwmapi.dll').Count -ne 1){throw 'Deployment was not recorded'}
+   throw 'TEST_AFTER_DLL_COPY'
   }
-  function Start-Process {throw 'Tests must never start a game process'}
+
   Expect-Refusal {& (Join-Path $package 'Launch-Offline.ps1')} 'TEST_AFTER_DLL_COPY'
  }
 }finally{$env:LOCALAPPDATA=$before}

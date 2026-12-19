@@ -1,56 +1,44 @@
-# Portable installation and settings
+# Portable Installation, Upgrade, Coexistence, and Removal
 
 [English home](../../README.en.md) · [中文](../INSTALL.md)
 
-**AC8 Integrated Mod v2.5.4.2 · Community Maintained Edition · Windows x64 · Steam Build 27079173**. The launcher also recognizes builds 26581806, 26002268 and 25201480 by SHA256. Offline single-player only.
+**AC8 Integrated Mod v2.6.0.0 · Community Maintained Edition · Windows x64 · UE4SS 4.0.0 · Steam Build 27079173**. Also recognizes Builds 26581806, 26002268, and 25201480 by SHA-256. Offline single-player campaign only.
 
-## Install or upgrade
+## 1. First-time installation
 
-1. Exit the game. Let the old launcher finish cleanup. Extract the entire portable ZIP into a fresh folder outside the game directory. To migrate controls, copy only `MouseAim-Settings.ini` and `Keybindings.ini`. Keep the old sessions and binaries separate.
-2. Run `Prepare-Runtime.cmd` once online. It verifies the pinned official UE4SS archive and DLLs. If the download fails, obtain the archive listed in `runtime-dependencies.json` and run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Prepare-Runtime.ps1 -ArchivePath "D:\Downloads\UE4SS.zip"`. If VCRUNTIME140 or MSVCP140 is missing, install the [Microsoft VC++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe). No manual installation of another mod is required.
-3. Run `AC8 Integrated.exe` (or `Setup.cmd`). The Chinese launcher detects Steam libraries and skips missing drives. Use **浏览** (Browse) to correct the game location and `steam.exe`. Click **检查环境** (Check), select features and click **保存设置** (Save).
-4. Click **复制启动选项** (Copy launch option). Paste the entire line into Steam → AC8 → Properties → General → Launch Options. Repeat after moving the folder or upgrading.
-5. Start through Steam or `Start.cmd`. Select Expert controls and third-person view. Leave the console open for cleanup after exit.
+1. Exit the game and let any older launcher finish cleanup (run `Cleanup-Offline.cmd` in the old package if an earlier session was interrupted).
+2. Extract the entire `AC8-Integrated-Mod-v2.6.0.0-Portable.zip` into a fresh folder **outside** the game directory (for example, `D:\Mods\AC8-Integrated-v2.6.0.0`).
+3. Run `Prepare-Runtime.cmd` once online to download and SHA-256 verify official `UE4SS 4.0.0`.
+   - Offline fallback: obtain the official `UE4SS_v4.0.0.zip` listed in `runtime-dependencies.json` and run:
+     `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Prepare-Runtime.ps1 -ArchivePath "D:\Downloads\UE4SS_v4.0.0.zip"`
+   - If `VCRUNTIME140` or `MSVCP140` is missing, install the [Microsoft VC++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+4. Open `AC8 Integrated.exe` (or `Setup.cmd`), verify the game root and `steam.exe`, choose features (mouse flight only by default), and click **保存设置** (Save settings).
+   - **Shared UE4SS handling**: If UE4SS is absent from `Game\Binaries\Win64`, official `UE4SS 4.0.0` is persistently installed with an ownership ledger (`ue4ss\ac8-shared-runtime.json`). If a compatible UE4SS (`4.0.0`, `3.0.1-1152`, or export-verified newer build) is already installed, it is reused without overwriting or downgrading. Partial or incompatible runtimes are refused and left untouched.
+5. Click **复制启动选项** (Copy launch option) and paste the entire line into Steam → AC8 → Properties → General → Launch Options.
+6. Launch from Steam or `Start.cmd`. Select Expert controls and third-person view. Leave the console open until flight-control session cleanup finishes after exit (shared UE4SS and third-party mods remain untouched).
 
-## Feature selection
+## 2. Upgrading from v2.5.4.2 or an earlier candidate
 
-Close the game and wait for cleanup before making changes. Choose a preset or individual boxes and save. The console alternative is `Choose-Features.cmd`. Enter keeps the current selection, Q cancels. The next launch uses the saved settings.
+1. Exit the game and verify no old session remains active.
+2. Extract the new ZIP into a **fresh folder** (do not overwrite the old folder). To preserve custom controls, copy only `MouseAim-Settings.ini` and `Keybindings.ini`.
+3. Run `Prepare-Runtime.cmd` (if official `UE4SS 4.0.0` is already in your game directory, you may run `Prepare-Runtime.ps1 -InstallGameRoot "<GameRoot>"` to verify and reuse it locally without re-downloading).
+4. Open the new `AC8 Integrated.exe`, click **保存设置**, and replace the old Steam launch option with the new line.
+5. Existing shared UE4SS and third-party mods stay in place with zero migration.
 
-| Launcher | Menu | `missile_mode` | Effect |
-| --- | --- | --- | --- |
-| 仅鼠标飞控 | 3 | `none` | Default. Omits the missile module entirely |
-| 仅比例制导 | 1 | `guidance` | Only the upstream guidance option |
-| 完整强化 | 2 | `full` | Full upstream settings and MSL visuals |
-| 自定义 | 4 | `custom` | Select any combination below, using comma-separated numbers in the console |
+## 3. File ownership & third-party mod coexistence
 
-| 启动器 | Option | INI |
+| Ownership | Paths | Behavior |
 | --- | --- | --- |
-| 比例制导 | Guidance | `guidance` |
-| 速度与加速 | Speed and acceleration | `speed` |
-| 追踪与转向 | Tracking and turning | `handling` |
-| 持续时间 | Lifetime | `lifetime` |
-| 锁定范围与类型 | Lock range and type | `lock` |
-| 选目标辅助 | Selection assist | `assist` |
-| 云层影响 | Cloud effects | `cloud` |
-| 直接伤害 | Direct damage | `damage` |
-| 待发与齐射 | Ready count and salvo | `salvo` |
-| 近炸设置 | Proximity effects | `proximity` |
-| 范围效果 | Area effects | `blast` |
-| MSL 外观 | MSL appearance | `visuals` |
+| **Flight-control files** | `ue4ss\Mods\AC8MouseAim`, `ue4ss\Mods\AC8SourceInit`, `ue4ss\AC8SourceInit-owner.txt`, `steam_appid.txt` | Staged per session using per-mod `enabled.txt` (never overwrites existing `mods.txt`), archived and removed on exit |
+| **Shared UE4SS runtime** | `dwmapi.dll`, `ue4ss\UE4SS.dll`, `UE4SS-settings.ini`, `LICENSE`, `Mods\shared\UEHelpers\UEHelpers.lua`, `Mods\mods.txt`, `ue4ss\ac8-shared-runtime.json` | Persistently provisioned when absent, reused when compatible; preserved across exit, upgrade, disable, and standard recovery |
+| **Third-party mods** | `IoStoreLoaderMod`, skin/weapon packs, and any other directory under `ue4ss\Mods\` | Installed and managed manually per each author's instructions; never imported, migrated, modified, backed up, or deleted |
 
-For example, to enable guidance and MSL appearance only, use these lines in `features.ini`. Each option retains the upstream v2.5.3 values. Only custom mode accepts `missile_options`. Avoid duplicate entries. The legacy `missile_enhancement` values 0 and 1 select none and full respectively.
+## 4. Controls, disabling, and removal
 
-```ini
-missile_mode=custom
-missile_options=guidance,visuals
-extra_mods=0
-```
-
-**附加 Mod** manages extra UE4SS mods from ZIPs or folders. Enable **加载附加 Mod** separately and save (menu 5 toggles `extra_mods`, then choose a preset or press Enter). Check every folder in `ue4ss-mods` before enabling this switch. Only use trusted mods compatible with the pinned UE4SS build. Disabled folders start with an underscore. Replaced and removed copies go to `ue4ss-mods-removed`. Do not install a second loader.
-
-## Controls, troubleshooting and removal
-
-- F1 shows the settings panel. F2 toggles [HMD](HMD.md), F3 changes [camera](CAMERA.md), F4 switches WAR / PEACE. Hold C for free look. F7 controls the HUD, Alt+F7 the reference cross, F8 mouse assistance and F9 recentering. F10 reloads the current session copy.
-- Change sensitivity (default 0.10) for this session with Ctrl+Page Up / Down, or restore it with Ctrl+Home. Edit `MouseAim-Settings.ini` while the game is closed for persistent settings. Use **键位设置** to edit bindings and **保存飞行记录** for optional flight recording (off by default, about 10–15 MB per minute). See [keys](KEYBINDINGS.md).
-- If the game build is rejected, check the selected executable. For a payload hash mismatch, extract a fresh complete ZIP and prepare the runtime again. For `SOURCE_FAILED`, select mouse flight only and check `UE4SS.log` in the latest session. Do not share entire sessions, saves or personal paths.
-- After exit use `Disable-Mod.cmd` to return to normal Steam launch or `Enable-Mod.cmd` to restore offline mod mode. Remove the Steam launch option before deleting the package. If cleanup was interrupted, use `Cleanup-Offline.cmd` first. See [recovery](CLEANUP.md) and [limitations](LIMITATIONS.md).
+- **In-game controls**: `F4` switches WAR / PEACE, `F2` toggles [HMD](HMD.md), `F3` toggles [camera](CAMERA.md), hold `C` for free look, `F1` panel, `F7` HUD, `Alt+F7` gun cross, `F8` mouse toggle, `F9` recenter, `F10` reload. See [keys](KEYBINDINGS.md).
+- **Disable flight control only**: Run `Disable-Mod.cmd` after exit. Shared UE4SS and third-party mods stay untouched. Re-enable with `Enable-Mod.cmd`.
+- **Remove portable package**: Run cleanup if interrupted, clear the Steam launch option, and delete the extracted portable folder.
+- **Optional shared UE4SS removal** (only when you no longer use any third-party UE4SS mods): Remove all third-party mods first, then run:
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Recover-Cleanup.ps1 -UninstallSharedRuntime -Interactive`
+  It verifies our ownership ledger (`ac8-shared-runtime.json`), confirms zero third-party mods remain, backs up, and removes only our provisioned shared runtime files.
+- **Vanilla / online note**: Remove shared UE4SS (`dwmapi.dll`) and all third-party mods completely before launching vanilla protected/online modes.

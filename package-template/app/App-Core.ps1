@@ -327,19 +327,6 @@ function Initialize-AC8AppData([string]$InstallRoot,[string]$PackageRoot,[string
   if($ImportFrom){$old=[IO.Path]::Combine($ImportFrom,$name);if([IO.File]::Exists($old)){$source=$old;$report+=[pscustomobject]@{Item='导入';Status='fixed';Message=('已导入 '+$name)}}}
   [IO.File]::Copy($source,$target)
  }
- $mods=[IO.Path]::Combine($data,'ue4ss-mods');[void][IO.Directory]::CreateDirectory($mods)
- $readme=[IO.Path]::Combine($PackageRoot,'ue4ss-mods','README.txt')
- if([IO.File]::Exists($readme)){$null=Copy-AC8AppFile $readme ([IO.Path]::Combine($mods,'README.txt'))}
- if($ImportFrom){
-  $oldMods=[IO.Path]::Combine($ImportFrom,'ue4ss-mods')
-  if([IO.Directory]::Exists($oldMods)){
-   foreach($dir in Get-ChildItem -LiteralPath $oldMods -Directory -Force){
-    if($dir.Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
-    $target=[IO.Path]::Combine($mods,$dir.Name)
-    if(![IO.Directory]::Exists($target)){Copy-AC8Tree $dir.FullName $target;$report+=[pscustomobject]@{Item='导入';Status='fixed';Message=('已导入附加 Mod '+$dir.Name)}}
-   }
-  }
- }
  $option='"'+[IO.Path]::Combine($InstallRoot,'Start-AC8-From-Steam.cmd')+'" %command%'
  Set-Content -LiteralPath ([IO.Path]::Combine($data,'Steam-Launch-Option.txt')) -Value $option -Encoding UTF8
  $report+=@(Repair-AC8PlayerSettings $data $PackageRoot | Where-Object {$_.Status -ne 'ok'})

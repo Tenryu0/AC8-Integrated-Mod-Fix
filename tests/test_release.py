@@ -203,9 +203,11 @@ class ReleaseTests(unittest.TestCase):
         mods = template / 'payload/Game/Binaries/Win64/ue4ss/Mods'
         for lua in mods.rglob('*.lua'):
             self.assertIn(lua.relative_to(template).as_posix(), expected)
-        for name in ('Choose-Features.cmd', 'Choose-Features.ps1', 'ExtraMods-GUI.xaml',
-                     'ExtraMods-GUI.ps1', 'ExtraMods-Settings.ps1', 'features.ini'):
+        for name in ('Choose-Features.cmd', 'Choose-Features.ps1', 'features.ini'):
             self.assertIn(name, expected)
+        for name in ('ExtraMods-GUI.xaml',
+                     'ExtraMods-GUI.ps1', 'ExtraMods-Settings.ps1', 'ue4ss-mods/README.txt'):
+            self.assertNotIn(name, expected)
         for name in ('release.bat', 'release.ps1', 'scan.bat', 'tools/compatibility/report.py',
                      'report.json', 'AceCombat8.exe', 'tests/test_release.py', 'app/Host.ps1',
                      'ue4ss-mods/Unwanted/Scripts/main.lua', '../bad'):

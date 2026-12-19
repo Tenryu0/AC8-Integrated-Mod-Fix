@@ -17,7 +17,7 @@ function Get-AC8FeatureGroups {
 }
 function New-AC8FeatureSelection {
  param([ValidateSet('none','guidance','full','custom')][string]$Mode='none',
-       [string[]]$Options=@(),[bool]$ExtraModsEnabled=$false)
+       [string[]]$Options=@())
  $groups=Get-AC8FeatureGroups
  $mode=$Mode.ToLowerInvariant()
  if($mode -ne 'custom' -and $Options.Count){throw '仅自定义模式可以指定分项。'}
@@ -37,14 +37,13 @@ function New-AC8FeatureSelection {
  foreach($key in $keys){$count+=$groups[$key].Fields}
  $lines=@("missile_mode=$mode")
  if($mode -eq 'custom'){$lines+=('missile_options='+($keys -join ','))}
- $lines+=('extra_mods='+[int]$ExtraModsEnabled)
  return [pscustomobject]@{
   MissileMode=$mode;MissileEnhancement=($mode -ne 'none');ExpectedFields=$count
-  Options=$keys;ExtraModsEnabled=$ExtraModsEnabled;Lines=$lines
+  Options=$keys;Lines=$lines
  }
 }
 function Read-FeatureSettings([string]$Path) {
- $mode='none';$options=@();$extra=$false;$seen=@{}
+ $mode='none';$options=@();$seen=@{}
  if(Test-Path -LiteralPath $Path){
   foreach($line in Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop){
    $clean=$line.Trim();if(!$clean -or $clean.StartsWith(';')){continue}
@@ -53,47 +52,19 @@ function Read-FeatureSettings([string]$Path) {
    if($key -eq 'missile_enhancement' -and $value -in '0','1'){
     $key='missile_mode';$value=if($value -eq '1'){'full'}else{'none'}
    }
+   if($key -eq 'extra_mods'){continue}
    if($seen[$key]){throw "功能设置重复：$key"}
    $seen[$key]=$true
    switch($key){
     'missile_mode' {$mode=$value}
     'missile_options' {$options=$value.Split(',')}
-    'extra_mods' {if($value -notin '0','1'){throw 'extra_mods 只能是 0 或 1。'};$extra=$value -eq '1'}
     default {throw "未知的功能设置：$key"}
    }
   }
  }
- return New-AC8FeatureSelection $mode $options $extra
+ return New-AC8FeatureSelection $mode $options
 }
-function Get-AC8ExtraModNameProblem([string]$Name) {
- # Folder names usable as UE4SS mod names (mods.txt), not taken by this package's own components.
- if($Name.EndsWith('.') -or $Name -notmatch '^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$'){return '名称只能使用英文字母、数字和 _ . -'}
- if(@('AC8MouseAim','AC8SourceInit','shared') -contains $Name){return '与本整合包自带的组件同名'}
- return $null
-}
-function Get-AC8ExtraMods([string]$DataRoot) {
- # Other UE4SS mods placed in ue4ss-mods of the player data folder (2.4.3; the package folder when portable,
- # <install>\data for the installed app). A folder with the standard UE4SS layout (Scripts\main.lua
- # and/or dlls\main.dll) is deployed with this package's UE4SS and enabled; a folder starting with _ is disabled. Names
- # reserved by this package, unusual names and filesystem links are skipped with a reason.
- $folder=Join-Path $DataRoot 'ue4ss-mods'
- if(!(Test-Path -LiteralPath $folder -PathType Container)){return @()}
- $link=[IO.FileAttributes]::ReparsePoint
- if((Get-Item -LiteralPath $folder -Force).Attributes -band $link){throw '附加 Mod 根目录不能是文件系统链接。'}
- return @(foreach($dir in @(Get-ChildItem -LiteralPath $folder -Directory -Force | Sort-Object Name)){
-  $name=$dir.Name;$problem=$null;$kind=@()
-  if($name.StartsWith('_')){$problem='已停用（名称以 _ 开头）'}
-  elseif(($nameProblem=Get-AC8ExtraModNameProblem $name)){$problem=$nameProblem}
-  elseif(($dir.Attributes -band $link) -or @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -Force | Where-Object {$_.Attributes -band $link}).Count){$problem='包含文件系统链接'}
-  else{
-   if(Test-Path -LiteralPath (Join-Path $dir.FullName 'Scripts/main.lua') -PathType Leaf){$kind+='Lua'}
-   if(Test-Path -LiteralPath (Join-Path $dir.FullName 'dlls/main.dll') -PathType Leaf){$kind+='C++'}
-   if(!$kind.Count){$problem='不是 UE4SS Mod（缺少 Scripts\main.lua 或 dlls\main.dll）'}
-  }
-  [pscustomobject]@{Name=$name;Path=$dir.FullName;Kind=($kind -join '+');Problem=$problem}
- })
-}
-function Install-SelectedUE4SS([string]$PayloadRoot,[string]$Destination,$Features,$ExtraMods=@()) {
+function Install-SelectedUE4SS([string]$PayloadRoot,[string]$Destination,$Features) {
  $source=[IO.Path]::GetFullPath($PayloadRoot);$target=[IO.Path]::GetFullPath($Destination)
  if($source.Equals($target,[StringComparison]::OrdinalIgnoreCase)){throw 'Payload and staging directory must differ.'}
  $options=@()
@@ -116,11 +87,6 @@ function Install-SelectedUE4SS([string]$PayloadRoot,[string]$Destination,$Featur
  }
  $lines=@('AC8MouseAim : 1')
  if($Features.MissileEnhancement){$lines=@('AC8SourceInit : 1')+$lines}
- # Extra mods load after this package's own mods (mods.txt order).
- foreach($extra in @($ExtraMods | Where-Object {$_ -and !$_.Problem})){
-  Copy-Item -LiteralPath $extra.Path -Destination (Join-Path $mods $extra.Name) -Recurse
-  $lines+=($extra.Name+' : 1')
- }
  Set-Content -LiteralPath (Join-Path $mods 'mods.txt') -Value $lines -Encoding ASCII
 }
 function Get-FeatureReadinessPattern($Features) {

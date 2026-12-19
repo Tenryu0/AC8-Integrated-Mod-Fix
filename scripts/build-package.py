@@ -25,8 +25,8 @@ def sha(path):
 
 def portable_ignores(directory, names):
     relative = Path(directory).relative_to(REPO / 'package-template').as_posix()
-    if relative == 'ue4ss-mods':
-        return set(names) - {'README.txt'}
+    if relative == '.':
+        return {'ue4ss-mods'}
     if relative == 'app':
         return set(names) - {'AC8.ico'}
     return set()
@@ -42,7 +42,7 @@ def player_files():
                 or name.lower().startswith(('tools/compatibility/', 'source/', 'native/', 'tests/', 'scripts/', 'app/host'))
                 or path.name.lower() in ('report.json', 'report.md', 'scan.bat', 'release.bat', 'release.ps1')
                 or (path.suffix.lower() == '.exe' and name != 'AC8 Integrated.exe')
-                or (name.startswith('ue4ss-mods/') and name != 'ue4ss-mods/README.txt')):
+                or name.startswith('ue4ss-mods/')):
             raise ValueError(f'禁止加入玩家包的路径 {name}')
     return set(names)
 
@@ -199,7 +199,8 @@ def build(runtime_root, native_dll, output, launcher_exe=REPO / 'native/build/AC
         ]
         write_json(staged / 'payload-manifest.json', manifest, newline)
         write_json(staged / 'package-info.json', dict(
-            version, native_sha256=native_digest, external_runtime=external_runtime,
+            version, native_sha256=native_digest, runtime_version=runtime['version'],
+            external_runtime=external_runtime,
             visual_cpp_runtime=dict(redistributable, bundled=vc_redist is not None),
         ), newline)
         subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
@@ -236,4 +237,5 @@ if __name__ == '__main__':
     parser.add_argument('--player-only', action='store_true', help='restrict to the reviewed portable player files')
     args = parser.parse_args()
     print(json.dumps(build(args.runtime_root.resolve(), args.native_dll.resolve(), args.output.resolve(),
-                           args.launcher_exe.resolve(), args.powershell, args.vc_redist, args.external_runtime, args.player_only), indent=2))
+                           args.launcher_exe.resolve(), args.powershell, args.vc_redist, args.external_runtime,
+                           args.player_only), indent=2))

@@ -74,9 +74,8 @@ if(Test-Path -LiteralPath $statePath){Stop-AC8Problem 'OLD_SESSION' '上一次�
 if(Get-Process -Name AceCombat8 -ErrorAction SilentlyContinue){throw 'Game is already running.'}
 if(!(Get-Process -Name steam -ErrorAction SilentlyContinue)){throw 'Start Steam first.'}
 if(!(Get-AC8GameBuild $exe)){throw 'Game build mismatch. Supported builds: 25201480, 26002268, 26581806 and 27079173.'}
-foreach($n in 'dwmapi.dll','ue4ss','steam_appid.txt'){
- if(Test-Path -LiteralPath (Join-Path $w64 $n)){Stop-AC8Problem 'LOADER_CONFLICT' "检测到已有加载器：$n" '请从 Steam 或 Start.cmd 进入恢复流程，或运行 Recover-Cleanup.cmd 核对归属后清理。'}
-}
+$conflicts=@(Get-AC8Residuals $gameRoot $root)
+if($conflicts.Count){Stop-AC8Problem 'LOADER_CONFLICT' ('运行库或飞控文件冲突：'+($conflicts -join ', ')) '请核对版本及文件归属，保留第三方文件。'}
 $payloadRoot=[IO.Path]::GetFullPath((Join-Path $root 'payload'))
 $manifest=Get-Content -LiteralPath (Join-Path $root 'payload-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $actualFiles=@(Get-ChildItem -LiteralPath $payloadRoot -File -Recurse)
@@ -104,32 +103,18 @@ foreach($migration in @(Invoke-AC8SettingsMigrations $data)){if($migration -eq '
 $mouseSettings=Read-MouseSettings (Join-Path $data 'MouseAim-Settings.ini')
 . (Join-Path $root 'Feature-Settings.ps1')
 $features=Read-FeatureSettings (Join-Path $data 'features.ini')
-$extraMods=@()
-if($features.ExtraModsEnabled){$extraMods=@(Get-AC8ExtraMods $data)}
 $features | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $results 'feature-selection.json') -Encoding UTF8
 $payload=Join-Path $root 'payload/Game/Binaries/Win64'
-# Record intended deployment before copying files, so interruption cannot orphan a DLL.
-$sha=[Security.Cryptography.SHA256]::Create()
-try{$appidHash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes("2288340`r`n"))).Replace('-','')}finally{$sha.Dispose()}
-$planned=@([pscustomobject]@{Name='dwmapi.dll';SHA256=(Get-AC8FileHash -LiteralPath (Join-Path $payload 'dwmapi.dll')).Hash},[pscustomobject]@{Name='steam_appid.txt';SHA256=$appidHash})
-$state=[pscustomobject]@{Id=$id;Win64=$w64;Results=$results;Files=$planned;PID=$null
- ExtraMods=@($extraMods | Where-Object {!$_.Problem} | ForEach-Object {[pscustomobject]@{Name=$_.Name;Source=$_.Path}})}
+$state=[pscustomobject]@{Id=$id;Win64=$w64;Results=$results;Scope='ComponentsV1';Files=@();CreatedDirs=@();PID=$null}
 Write-AC8Json $state $statePath
 $launchFailure=$null
 $stage='准备加载器'
 try {
- New-Item -ItemType Directory -Path (Join-Path $w64 'ue4ss') | Out-Null
- Set-Content -LiteralPath (Join-Path $w64 'ue4ss/AC8SourceInit-owner.txt') -Value $id -Encoding ASCII
- Install-SelectedUE4SS (Join-Path $payload 'ue4ss') (Join-Path $w64 'ue4ss') $features $extraMods
+ Install-AC8Session $payload $w64 $features $state $statePath
  Apply-MouseSettings $mouseSettings (Join-Path $w64 'ue4ss/Mods/AC8MouseAim')
  . (Join-Path $root 'Keybinding-Settings.ps1')
  $bindings=Read-AC8Keybindings (Join-Path $data 'Keybindings.ini')
  Apply-AC8Keybindings $bindings (Join-Path $w64 'ue4ss/Mods/AC8MouseAim')
- $stage="写入加载器 $(Join-Path $w64 'dwmapi.dll')"
- Copy-Item -LiteralPath (Join-Path $payload 'dwmapi.dll') -Destination $w64
- Write-AC8Json $state $statePath
- [IO.File]::WriteAllText((Join-Path $w64 'steam_appid.txt'),"2288340`r`n",[Text.Encoding]::ASCII)
- Write-AC8Json $state $statePath
  $stage='核对部署的 DLL'
  $blocked=@(Get-AC8MissingDeployedDlls $payload $w64)
  if($blocked.Count){Stop-AC8Problem 'AV_BLOCKED' ('刚部署的 DLL 缺失或被改动：'+($blocked -join '、')) '很可能被安全软件隔离或拦截。请在 Windows 安全中心 → 病毒和威胁防护 → 保护历史中查看；确认是误报后恢复文件，再重新启动。不要关闭安全软件。'}
@@ -138,10 +123,6 @@ try {
  Write-Host $banner.Title
  Write-Host $banner.Keys
  Write-Host ('FEATURES: '+($features.Lines -join '  '))
- foreach($mod in $extraMods){
-  if($mod.Problem){Write-Host ('  skipped '+$mod.Name+': '+$mod.Problem) -ForegroundColor Yellow}
-  else{Write-Host ('  extra: '+$mod.Name+' ['+$mod.Kind+']')}
- }
  $stage='启动游戏'
  $game=Start-Process -FilePath $exe -WorkingDirectory $w64 -WindowStyle Normal -PassThru
  $state.PID=$game.Id
@@ -167,7 +148,7 @@ try {
   Write-Host $banner.Ready
  }elseif(!$game.HasExited){
   Write-Host '[NOT READY] The selected configuration has not reported readiness. Check the archived log.'
-  Write-Host ('  '+(Get-AC8ReadinessDiagnosis $runtimeLog $features @(Get-AC8MissingDeployedDlls $payload $w64) ([bool]$state.ExtraMods.Count))) -ForegroundColor Yellow
+  Write-Host ('  '+(Get-AC8ReadinessDiagnosis $runtimeLog $features @(Get-AC8MissingDeployedDlls $payload $w64))) -ForegroundColor Yellow
  }else{
   Write-Host '[EXITED] Game ended before the selected configuration reported readiness. Log will be preserved.'
  }

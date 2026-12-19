@@ -15,8 +15,11 @@ try {
   if(Get-Process ac8_screen_input -ErrorAction SilentlyContinue){throw '鼠标采集辅助进程尚未退出，请稍等后重试。'}
  }
  function Assert-Clean {
-  foreach($name in @('dwmapi.dll','ue4ss','steam_appid.txt')){
-   if(Test-Path -LiteralPath (Join-Path $w64 $name)){throw "仍有加载器文件 $name；拒绝原版启动。请先完成旧会话清理。"}
+  $items=@(Get-AC8Residuals $game $Root)
+  # CheckOriginal never certifies a live dwmapi.dll as vanilla; Disable allows compatible shared UE4SS to stay for other mods.
+  if($Action -eq 'CheckOriginal' -and (Test-Path -LiteralPath (Join-Path $w64 'dwmapi.dll'))){$items+='dwmapi.dll'}
+  foreach($name in $items){
+   if(Test-Path -LiteralPath (Join-Path $w64 $name)){throw "仍有加载器或飞控文件 $name；拒绝原版启动。请先完成清理或卸载共享 UE4SS。"}
   }
  }
  $operation=Enter-AC8Operation $game
@@ -30,11 +33,17 @@ try {
   if(Test-Path -LiteralPath $flag){if((Get-Item -LiteralPath $flag -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected mode marker link.'}}
   if($Action -eq 'Disable'){
    [IO.File]::WriteAllText($flag,'disabled',[Text.Encoding]::ASCII)
-   Write-Host '本项目Mod已停用，已核验本项目加载器残留。下次从Steam执行原始启动命令。'
-   Write-Host '联机前请确认其他Mod也已停用；本检查不是反作弊兼容性或账号安全保证。'
+   $rt=Get-AC8SharedRuntimeState $game
+   Write-Host '本项目飞控已停用，已核验飞控会话残留。'
+   if($rt.Compatible){
+    Write-Host "游戏目录中共享 $($rt.Version) 与第三方 MOD 均已完整保留，未被修改。"
+    Write-Host '注意：如需进入原版受保护/联机启动，请先在移除第三方 MOD 后按需卸载共享 UE4SS（Recover-Cleanup.ps1 -UninstallSharedRuntime）。'
+   }else{
+    Write-Host '下次从 Steam 将执行原始启动命令。联机前请确认其他 Mod 也已停用；本检查不是反作弊兼容性或账号安全保证。'
+   }
   }elseif($Action -eq 'Enable'){
    if(Test-Path -LiteralPath $flag){Remove-Item -LiteralPath $flag -Force}
-   Write-Host '已恢复Mod启动。仅限离线单人，禁止用于多人。'
+   Write-Host '已恢复飞控离线启动。仅限离线单人，禁止用于多人。'
   }else{
    if(!(Test-Path -LiteralPath $flag -PathType Leaf)){throw 'Mod尚未停用。'}
    Write-Host '本项目加载器检查通过，交还Steam原始启动命令。'

@@ -59,4 +59,12 @@ ExecuteInGameThreadAfterFrames(2,function()
  ready=true
  applyAt('engine-ready')
 end)
+if type(ModRef)=='table' and type(ModRef.OnUnload)=='function' then
+ pcall(function()
+  ModRef.OnUnload(function()
+   disabled=true
+   log('Unloaded cleanly via ModRef.OnUnload.')
+  end)
+ end)
+end
 log('Loaded. Waiting for game data.')

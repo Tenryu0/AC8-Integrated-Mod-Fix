@@ -1,4 +1,25 @@
 ﻿. ([IO.Path]::Combine($PSScriptRoot,'PowerShell-Compat.ps1'))
+
+$script:AC8KnownSharedRuntimes=[ordered]@{
+ 'UE4SS4.0.0'=@{
+  DwmapiSha256='21FAFB3E49958E2B16721D57D5C1AF3EFCAAAE6D91A430BB6124A67E80F5FB42'
+  Ue4ssSha256='3843D81A8280096B0DE3C750EEBF15507E374C250DC551CBF07E7BE7ACC1E2BA'
+ }
+ 'UE4SS3.0.1-1152-ge3ba1016'=@{
+  DwmapiSha256='CF440B9EB8643BB7C434ACFDA696AEE57FD981D185DCA5E57FB8DBB18F8FC1CD'
+  Ue4ssSha256='680A026890ABB4D0DF2211251F8DEFC1681A584275F1521DCC0FE30AF480006F'
+ }
+}
+$script:AC8RequiredLuaExports=@(
+ '??0Lua@LuaMadeSimple@RC@@QEAA@PEAUlua_State@@@Z',
+ '??1Lua@LuaMadeSimple@RC@@QEAA@XZ',
+ '?get_stack_size@Lua@LuaMadeSimple@RC@@QEBAHXZ',
+ '?is_number@Lua@LuaMadeSimple@RC@@QEBA_NH@Z',
+ '?get_number@Lua@LuaMadeSimple@RC@@QEBANH@Z',
+ '?set_number@Lua@LuaMadeSimple@RC@@QEBAXN@Z'
+)
+$script:AC8ReservedModDirs=@('AC8MouseAim','AC8SourceInit','shared')
+
 function Stop-AC8Problem([string]$Code,[string]$Message,[string]$Hint) {
  $errorObject=New-Object InvalidOperationException($Message)
  $errorObject.Data['AC8Code']=$Code;$errorObject.Data['AC8Hint']=$Hint
@@ -30,6 +51,110 @@ function Get-AC8GameBuild([string]$Exe) {
  }
  if(!(Test-Path -LiteralPath $Exe -PathType Leaf)){return $null}
  return $builds[[string](Get-AC8FileHash -LiteralPath $Exe).Hash]
+}
+function Test-AC8UE4SSExports([string]$DllPath) {
+ # Pure read-only PE32+ x64 export table check; never loads the DLL into this process.
+ if(!(Test-Path -LiteralPath $DllPath -PathType Leaf)){return $false}
+ try{
+  $bytes=[IO.File]::ReadAllBytes($DllPath)
+  if($bytes.Length -lt 0x100 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A){return $false}
+  $peOff=[BitConverter]::ToUInt32($bytes,0x3C)
+  if($peOff + 0x108 -gt $bytes.Length){return $false}
+  if($bytes[$peOff] -ne 0x50 -or $bytes[$peOff+1] -ne 0x45 -or $bytes[$peOff+2] -ne 0 -or $bytes[$peOff+3] -ne 0){return $false}
+  $machine=[BitConverter]::ToUInt16($bytes,$peOff+4)
+  $numSec=[BitConverter]::ToUInt16($bytes,$peOff+6)
+  $optSize=[BitConverter]::ToUInt16($bytes,$peOff+20)
+  $optOff=$peOff+24
+  $magic=[BitConverter]::ToUInt16($bytes,$optOff)
+  if($machine -ne 0x8664 -or $magic -ne 0x020B){return $false}
+  $exportRva=[BitConverter]::ToUInt32($bytes,$optOff+112)
+  $exportSize=[BitConverter]::ToUInt32($bytes,$optOff+116)
+  if($exportRva -eq 0 -or $exportSize -eq 0){return $false}
+  $secOff=$optOff+$optSize
+  $sections=@()
+  for($i=0;$i -lt $numSec;$i++){
+   $off=$secOff+($i*40)
+   if($off+40 -gt $bytes.Length){return $false}
+   $vSize=[BitConverter]::ToUInt32($bytes,$off+8)
+   $vAddr=[BitConverter]::ToUInt32($bytes,$off+12)
+   $rSize=[BitConverter]::ToUInt32($bytes,$off+16)
+   $rPtr=[BitConverter]::ToUInt32($bytes,$off+20)
+   $sections+=[pscustomobject]@{VAddr=$vAddr;End=($vAddr+[Math]::Max($vSize,$rSize));RPtr=$rPtr}
+  }
+  $rvaToOff={param([uint32]$rva) foreach($s in $sections){if($rva -ge $s.VAddr -and $rva -lt $s.End){return [int]($rva-$s.VAddr+$s.RPtr)}};return -1}
+  $expOff=& $rvaToOff $exportRva
+  if($expOff -lt 0 -or $expOff+40 -gt $bytes.Length){return $false}
+  $numNames=[BitConverter]::ToUInt32($bytes,$expOff+24)
+  $namesOff=& $rvaToOff ([BitConverter]::ToUInt32($bytes,$expOff+32))
+  if($namesOff -lt 0){return $false}
+  $needed=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  foreach($sym in $script:AC8RequiredLuaExports){[void]$needed.Add($sym)}
+  $found=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  for($i=0;$i -lt $numNames;$i++){
+   $p=$namesOff+($i*4);if($p+4 -gt $bytes.Length){break}
+   $nOff=& $rvaToOff ([BitConverter]::ToUInt32($bytes,$p))
+   if($nOff -lt 0 -or $nOff -ge $bytes.Length){continue}
+   $end=$nOff;while($end -lt $bytes.Length -and $bytes[$end] -ne 0){$end++}
+   $name=[Text.Encoding]::ASCII.GetString($bytes,$nOff,$end-$nOff)
+   if($needed.Contains($name)){[void]$found.Add($name);if($found.Count -eq $needed.Count){return $true}}
+  }
+  return $false
+ }catch{return $false}
+}
+function Get-AC8ThirdPartyMods([string]$GameRoot) {
+ $modsDir=Join-Path $GameRoot 'Game/Binaries/Win64/ue4ss/Mods'
+ if(!(Test-Path -LiteralPath $modsDir -PathType Container)){return @()}
+ $item=Get-Item -LiteralPath $modsDir -Force
+ if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){return @()}
+ return @(Get-ChildItem -LiteralPath $modsDir -Directory -Force |
+  Where-Object {$script:AC8ReservedModDirs -notcontains $_.Name} |
+  Sort-Object Name | ForEach-Object {$_.Name})
+}
+function Get-AC8SharedRuntimeState([string]$GameRoot) {
+ $w64=Join-Path $GameRoot 'Game/Binaries/Win64'
+ $dwm=Join-Path $w64 'dwmapi.dll'
+ $ueDir=Join-Path $w64 'ue4ss'
+ $dll=Join-Path $ueDir 'UE4SS.dll'
+ $ledger=Join-Path $ueDir 'ac8-shared-runtime.json'
+ $thirdParty=@(Get-AC8ThirdPartyMods $GameRoot)
+ $provisionedByAC8=Test-Path -LiteralPath $ledger -PathType Leaf
+ foreach($p in $w64,$ueDir,$dwm,$dll){
+  if(Test-Path -LiteralPath $p){
+   if(((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){
+    return [pscustomobject]@{Status='LinkRefused';Compatible=$false;Version=$null;ExactMatch=$false;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=@($p);Message="检测到符号链接或目录联接，已拒绝操作：$p"}
+   }
+  }
+ }
+ $hasDwm=Test-Path -LiteralPath $dwm
+ $hasDll=Test-Path -LiteralPath $dll
+ if(!$hasDwm -and !$hasDll){
+  return [pscustomobject]@{Status='Absent';Compatible=$false;Version=$null;ExactMatch=$false;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=@();Message='未安装共享 UE4SS，首次保存设置时将自动安装已验证的官方 UE4SS 4.0.0。'}
+ }
+ if($hasDwm -ne $hasDll){
+  $c=if($hasDwm){@('dwmapi.dll')}else{@('ue4ss/UE4SS.dll')}
+  return [pscustomobject]@{Status='Partial';Compatible=$false;Version=$null;ExactMatch=$false;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=$c;Message='检测到残缺的 UE4SS（dwmapi.dll 与 ue4ss\UE4SS.dll 仅存在其一），已保留原文件，不覆盖。'}
+ }
+ if(!(Test-Path -LiteralPath $dwm -PathType Leaf) -or !(Test-Path -LiteralPath $dll -PathType Leaf)){
+  return [pscustomobject]@{Status='Incompatible';Compatible=$false;Version=$null;ExactMatch=$false;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=@('dwmapi.dll','ue4ss/UE4SS.dll');Message='dwmapi.dll 或 UE4SS.dll 不是常规文件，已保留原文件。'}
+ }
+ $dwmHash=(Get-AC8FileHash -LiteralPath $dwm).Hash.ToUpperInvariant()
+ $dllHash=(Get-AC8FileHash -LiteralPath $dll).Hash.ToUpperInvariant()
+ $dwmKnown=$false;$dllKnown=$false
+ foreach($ver in $script:AC8KnownSharedRuntimes.Keys){
+  $known=$script:AC8KnownSharedRuntimes[$ver]
+  if($dwmHash -eq $known.DwmapiSha256 -and $dllHash -eq $known.Ue4ssSha256){
+   return [pscustomobject]@{Status='Compatible';Compatible=$true;Version=$ver;ExactMatch=$true;DwmapiSha256=$dwmHash;Ue4ssSha256=$dllHash;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=@();Message="已检测到兼容的共享 $ver，将直接复用（不覆盖、不降级）。"}
+  }
+  if($dwmHash -eq $known.DwmapiSha256){$dwmKnown=$true}
+  if($dllHash -eq $known.Ue4ssSha256){$dllKnown=$true}
+ }
+ if($dwmKnown -or $dllKnown){
+  return [pscustomobject]@{Status='Incompatible';Compatible=$false;Version=$null;ExactMatch=$false;DwmapiSha256=$dwmHash;Ue4ssSha256=$dllHash;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=@('dwmapi.dll','ue4ss/UE4SS.dll');Message='检测到混装或被篡改的 UE4SS 运行库（dwmapi.dll 与 UE4SS.dll 版本不配对），已拒绝覆盖以保护现有环境。'}
+ }
+ if(Test-AC8UE4SSExports $dll){
+  return [pscustomobject]@{Status='Compatible';Compatible=$true;Version='Compatible-External';ExactMatch=$false;DwmapiSha256=$dwmHash;Ue4ssSha256=$dllHash;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=@();Message='已检测到用户安装的兼容共享 UE4SS（导出接口校验通过），将直接复用（不覆盖、不降级）。'}
+ }
+ return [pscustomobject]@{Status='Incompatible';Compatible=$false;Version=$null;ExactMatch=$false;DwmapiSha256=$dwmHash;Ue4ssSha256=$dllHash;ProvisionedByAC8=$provisionedByAC8;ThirdPartyMods=$thirdParty;Conflicts=@('dwmapi.dll','ue4ss/UE4SS.dll');Message='检测到未知或不兼容的 UE4SS 运行库，已拒绝覆盖以保护现有环境。'}
 }
 function Save-AC8SetupSettings([string]$Root,[string]$GameRoot,[string]$Steam,$Features=$null){
  if(!$Features){
@@ -71,21 +196,44 @@ function Assert-AC8PackageLocation([string]$PackageRoot,[string]$GameRoot) {
   Stop-AC8Problem 'PACKAGE_LOCATION' '整合包放在了游戏目录内部。' "请关闭此窗口，将整个整合包文件夹移到游戏目录之外（例如 D:\Mods\AC8-Integrated），再运行 Setup.cmd。当前整合包：$package"
  }
 }
-function Get-AC8Residuals([string]$GameRoot) {
+function Get-AC8Residuals([string]$GameRoot,[string]$PackageRoot=$PSScriptRoot) {
  $w64=Join-Path $GameRoot 'Game/Binaries/Win64'
- return @('dwmapi.dll','ue4ss','steam_appid.txt' | Where-Object {Test-Path -LiteralPath (Join-Path $w64 $_)})
+ foreach($dir in 'ue4ss','ue4ss/Mods','ue4ss/Mods/shared','ue4ss/Mods/shared/UEHelpers'){
+  $path=Join-Path $w64 $dir
+  if(Test-Path -LiteralPath $path){
+   $item=Get-Item -LiteralPath $path -Force
+   if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){return $dir}
+  }
+ }
+ foreach($path in 'ue4ss/AC8SourceInit-owner.txt','ue4ss/Mods/AC8MouseAim','ue4ss/Mods/AC8SourceInit'){
+  if(Test-Path -LiteralPath (Join-Path $w64 $path)){$path}
+ }
+ $appIdPath=Join-Path $w64 'steam_appid.txt'
+ if(Test-Path -LiteralPath $appIdPath){
+  $appIdItem=Get-Item -LiteralPath $appIdPath -Force
+  $appIdOk=$false
+  if(!$appIdItem.PSIsContainer -and (($appIdItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0)){
+   try{if(([string](Get-Content -LiteralPath $appIdPath -Raw -Encoding ASCII)).Trim() -ceq '2288340'){$appIdOk=$true}}catch{}
+  }
+  if(!$appIdOk){'steam_appid.txt'}
+ }
+ # Compatible shared UE4SS (4.0.0, 3.0.1-1152, or PE-export-verified external) is reused, never a conflict.
+ $rt=Get-AC8SharedRuntimeState $GameRoot
+ if($rt.Status -notin 'Absent','Compatible'){
+  foreach($c in $rt.Conflicts){$c}
+ }
 }
 function Repair-AC8ResidualsInteractive([string]$PackageRoot,[string]$GameRoot) {
- $items=@(Get-AC8Residuals $GameRoot)
+ $items=@(Get-AC8Residuals $GameRoot $PackageRoot)
  if(!$items.Count){return}
- Write-Host ('检测到游戏目录已有加载器：'+($items -join '、')) -ForegroundColor Yellow
+ Write-Host ('检测到游戏目录已有加载器或飞控残留：'+($items -join '、')) -ForegroundColor Yellow
  Write-Host (Join-Path $GameRoot 'Game/Binaries/Win64')
  Write-Host '如果来自本整合包，可先备份校验再清理；若来自其他 Mod 或不清楚来源，请取消。'
  if((Read-Host '确认属于本整合包请输入 RECOVER；直接回车取消') -cne 'RECOVER'){
-  Stop-AC8Problem 'LOADER_CONFLICT' '已保留现有加载器，未继续启动。' '确认文件归属后运行 Recover-Cleanup.cmd；不要直接删除未知 DLL。'
+  Stop-AC8Problem 'LOADER_CONFLICT' '已保留现有文件，未继续启动。' '确认文件归属后运行 Recover-Cleanup.cmd；不要直接删除未知 DLL。'
  }
  & (Join-Path $PackageRoot 'Recover-Cleanup.ps1') -GameRoot $GameRoot -RecoverHistorical
- if(@(Get-AC8Residuals $GameRoot).Count){Stop-AC8Problem 'LOADER_CONFLICT' '仍有加载器残留。' '请保留清理报告，并检查 Recover-Cleanup.cmd 的提示。'}
+ if(@(Get-AC8Residuals $GameRoot $PackageRoot).Count){Stop-AC8Problem 'LOADER_CONFLICT' '仍有残留或冲突文件。' '请保留清理报告，并检查 Recover-Cleanup.cmd 的提示。'}
 }
 function Assert-AC8WriteAccess([string]$Directory) {
  $probe=Join-Path $Directory ('.ac8-write-test-'+[guid]::NewGuid().ToString('N')+'.tmp')
@@ -119,7 +267,6 @@ function Show-AC8Problem($Failure,[string]$PackageRoot,[string]$Stage='操作') 
  }catch{Write-Host '诊断文件无法保存，请保留当前窗口截图。'}
 }
 function Get-AC8ConsoleBanner([string]$PackageRoot,$Validation) {
- # Console text from the package's own metadata (until 2.4.2 a fixed "AC8 2.3.5 ... F4 CLASSIC/AGILE ... candidate" text).
  $info=$null
  try{$info=Get-Content -LiteralPath (Join-Path $PackageRoot 'package-info.json') -Raw -Encoding UTF8|ConvertFrom-Json}catch{$info=$null}
  $version=if($info -and $info.native_controller_version){[string]$info.native_controller_version}elseif($info -and $info.version){[string]$info.version}else{'(unknown version)'}
@@ -132,18 +279,31 @@ function Get-AC8ConsoleBanner([string]$PackageRoot,$Validation) {
  return [pscustomobject]@{Title=$title;Keys=$keys;Ready=$ready}
 }
 function Get-AC8MissingDeployedDlls([string]$PayloadWin64,[string]$Win64) {
- # The loader, UE4SS and the mouse-flight DLL are written on every launch; security software may remove or block them
- # right away. Returns the ones missing or different from the verified payload.
  $missing=@()
- foreach($rel in 'dwmapi.dll','ue4ss\UE4SS.dll','ue4ss\Mods\AC8MouseAim\Scripts\ac8_mouse_aim_010.dll'){
-  $source=Join-Path $PayloadWin64 $rel;$target=Join-Path $Win64 $rel
-  if(!(Test-Path -LiteralPath $target -PathType Leaf)){$missing+=$rel;continue}
-  try{if((Get-AC8FileHash -LiteralPath $target).Hash -ne (Get-AC8FileHash -LiteralPath $source).Hash){$missing+=$rel}}catch{$missing+=$rel}
+ $exactRuntimeMatch=$true
+ foreach($rel in 'dwmapi.dll','ue4ss\UE4SS.dll'){
+  $src=Join-Path $PayloadWin64 $rel;$dst=Join-Path $Win64 $rel
+  if(!(Test-Path -LiteralPath $dst -PathType Leaf) -or !(Test-Path -LiteralPath $src -PathType Leaf)){$exactRuntimeMatch=$false;break}
+  try{if((Get-AC8FileHash -LiteralPath $dst).Hash -ne (Get-AC8FileHash -LiteralPath $src).Hash){$exactRuntimeMatch=$false;break}}catch{$exactRuntimeMatch=$false;break}
+ }
+ if(!$exactRuntimeMatch){
+  $gameRoot=Split-Path (Split-Path (Split-Path $Win64 -Parent) -Parent) -Parent
+  $rt=Get-AC8SharedRuntimeState $gameRoot
+  if(!$rt.Compatible){
+   if(!(Test-Path -LiteralPath (Join-Path $Win64 'dwmapi.dll') -PathType Leaf)){$missing+='dwmapi.dll'}
+   if(!(Test-Path -LiteralPath (Join-Path $Win64 'ue4ss\UE4SS.dll') -PathType Leaf)){$missing+='ue4ss\UE4SS.dll'}
+   if(!$missing.Count){$missing+='ue4ss\UE4SS.dll'}
+  }
+ }
+ $aimRel='ue4ss\Mods\AC8MouseAim\Scripts\ac8_mouse_aim_010.dll'
+ $source=Join-Path $PayloadWin64 $aimRel;$target=Join-Path $Win64 $aimRel
+ if(!(Test-Path -LiteralPath $target -PathType Leaf)){$missing+=$aimRel}
+ else{
+  try{if((Get-AC8FileHash -LiteralPath $target).Hash -ne (Get-AC8FileHash -LiteralPath $source).Hash){$missing+=$aimRel}}catch{$missing+=$aimRel}
  }
  return $missing
 }
-function Get-AC8ReadinessDiagnosis([string]$LogPath,$Features,[string[]]$MissingDlls=@(),[bool]$ExtraMods=$false) {
- # Why the selected features have not reported readiness ([NOT READY]), from the deployed files and UE4SS.log only.
+function Get-AC8ReadinessDiagnosis([string]$LogPath,$Features,[string[]]$MissingDlls=@()) {
  if($MissingDlls.Count){return 'DLL 缺失或被改动：'+($MissingDlls -join '、')+'。很可能被安全软件隔离；请在 Windows 安全中心的保护历史中查看并恢复。'}
  if(!(Test-Path -LiteralPath $LogPath -PathType Leaf)){return 'UE4SS 没有启动（没有生成 UE4SS.log）：游戏可能没有加载 dwmapi.dll。请确认是从 Steam 启动、没有同时使用其他注入工具，并查看安全软件的拦截记录。'}
  $text=''
@@ -151,9 +311,7 @@ function Get-AC8ReadinessDiagnosis([string]$LogPath,$Features,[string[]]$Missing
  $failed=[regex]::Match($text,'\[AC8SourceInit\] SOURCE_FAILED reason=([^\r\n]*)')
  if($failed.Success){return '导弹模块初始化失败（'+$failed.Groups[1].Value.Trim()+'）。鼠标飞控不受影响；可以先改用“仅鼠标飞控”，反馈时请附上本次会话的 UE4SS.log。'}
  if($text -notmatch '\[AC8MouseAim\].*Loaded\.'){
-  $hint='UE4SS 已启动，但鼠标飞控模块还没有加载。'
-  if($ExtraMods){$hint+='若一直如此，请先停用附加 Mod（文件夹名前加 _）再试。'}else{$hint+='若一直如此，请保留 UE4SS.log 并反馈。'}
-  return $hint
+  return 'UE4SS 已启动，但鼠标飞控模块还没有加载。若一直如此，请保留 UE4SS.log 并反馈。'
  }
  if($Features.MissileEnhancement){
   if($Features.Options -contains 'visuals' -and $text -match '\[AC8MSLVisual\] (LOAD|START|PREPARE)_FAILED'){
@@ -172,7 +330,6 @@ function Invoke-AC8OptionalAnalysis([string]$PackageRoot,[string]$Session) {
  if(!$python -or $python.Source -match '[\\/]WindowsApps[\\/]'){
   Write-Host '已跳过可选分析：未找到可用 Python。普通游玩不需要安装 Python 或 NumPy。';return
  }
- # Collect native stderr locally; never let an optional analysis traceback replace a launch failure.
  $ErrorActionPreference='Continue'
  try{
   $probe=@(& $python.Source -c 'import numpy' 2>&1)

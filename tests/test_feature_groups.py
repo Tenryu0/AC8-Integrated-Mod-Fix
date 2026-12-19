@@ -14,9 +14,9 @@ assert len(groups) == 12 and sum(map(int, groups.values())) == 375
 ui = ET.parse(template / 'Launcher-GUI.xaml')
 names = [element.get('{http://schemas.microsoft.com/winfx/2006/xaml}Name', '') for element in ui.iter()]
 assert [n[8:] for n in names if n.startswith('Feature_')] == list(groups)
-for name in ('GuidanceOnly', 'MouseOnly', 'FullInstall', 'ExtraModsEnabled', 'ExtraMods'):
+for name in ('GuidanceOnly', 'MouseOnly', 'FullInstall'):
     assert names.count(name) == 1
-assert not set(names).intersection(('AppRepair', 'AppUpdate', 'AutoUpdate'))
+assert not set(names).intersection(('AppRepair', 'AppUpdate', 'AutoUpdate', 'ExtraModsEnabled', 'ExtraMods'))
 # SHA256 of source_spec.lua at CreeperUX v2.5.3 (7ca2409), normalized to LF.
 assert hashlib.sha256((scripts / 'source_spec.lua').read_text('utf-8').encode()).hexdigest() == (
     '9c192938b9aabf1b62645bb38201b87ac8ae5570ada32379386991c8b7e34458'

@@ -11,19 +11,16 @@ function Assert-Idle {
 }
 Assert-Idle
 $file=Join-Path $data 'features.ini';$previous=Read-FeatureSettings $file
-$extra=$previous.ExtraModsEnabled
 $groups=Get-AC8FeatureGroups
 $names=@($groups.Keys)
 Write-Host '1. 仅比例制导 / Guidance only     2. 完整强化 / Full'
 Write-Host '3. 仅鼠标飞控 / Mouse only       4. 自定义 / Custom'
-Write-Host '5. 切换附加 Mod 加载（只使用你信任的文件）'
 while($true){
- $choice=(Read-Host "选择模式，回车保留 $($previous.MissileMode)，附加 Mod=$extra，Q 取消").Trim()
- if(!$choice){$selection=New-AC8FeatureSelection $(if($previous.Options.Count){'custom'}else{'none'}) $previous.Options $extra;break}
+ $choice=(Read-Host "选择模式，回车保留 $($previous.MissileMode)，Q 取消").Trim()
+ if(!$choice){$selection=New-AC8FeatureSelection $(if($previous.Options.Count){'custom'}else{'none'}) $previous.Options;break}
  if($choice -ieq 'Q'){throw '已取消功能选择，设置未更改。'}
- if($choice -eq '5'){$extra=!$extra;continue}
  if($choice -in '1','2','3'){
-  $selection=New-AC8FeatureSelection (@('guidance','full','none')[[int]$choice-1]) -ExtraModsEnabled $extra
+  $selection=New-AC8FeatureSelection (@('guidance','full','none')[[int]$choice-1])
   break
  }
  if($choice -eq '4'){
@@ -34,10 +31,10 @@ while($true){
    if($index.Trim() -notmatch '^[1-9][0-9]?$' -or [int]$index -gt $names.Count){throw '无效编号，设置未更改。'}
    $names[[int]$index-1]
   })
-  $selection=New-AC8FeatureSelection custom $options $extra
+  $selection=New-AC8FeatureSelection custom $options
   break
  }
- Write-Host '请输入 1 至 5，设置尚未更改。' -ForegroundColor Yellow
+ Write-Host '请输入 1 至 4，设置尚未更改。' -ForegroundColor Yellow
 }
 Assert-Idle
 if($SelectOnly){return $selection}

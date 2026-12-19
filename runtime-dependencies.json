@@ -1,17 +1,17 @@
 {
-  "version": "UE4SS3.0.1-1152-ge3ba1016",
+  "version": "UE4SS4.0.0",
   "license": "MIT; see package-template/payload/Game/Binaries/Win64/ue4ss/LICENSE",
   "files": [
     {
       "path": "Game/Binaries/Win64/dwmapi.dll",
-      "sha256": "cf440b9eb8643bb7c434acfda696aee57fd981d185dca5e57fb8dbb18f8fc1cd",
+      "sha256": "21fafb3e49958e2b16721d57d5c1af3efcaaae6d91a430bb6124a67e80f5fb42",
       "bytes": 279552,
       "archive_path": "dwmapi.dll"
     },
     {
       "path": "Game/Binaries/Win64/ue4ss/UE4SS.dll",
-      "sha256": "680a026890abb4d0df2211251f8defc1681a584275f1521dcc0fe30af480006f",
-      "bytes": 20605440,
+      "sha256": "3843d81a8280096b0de3c750eebf15507e374c250dc551cbf07e7be7acc1e2ba",
+      "bytes": 20713984,
       "archive_path": "ue4ss/UE4SS.dll"
     }
   ],
@@ -23,7 +23,7 @@
     "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b"
   },
   "upstream_archive": {
-    "url": "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/experimental/UE4SS_v3.0.1-1152-ge3ba1016.zip",
-    "sha256": "af8ea9d8975e8eff7967423f43b8b50875e66a29a0f434cffce6e0867ea17252"
+    "url": "https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip",
+    "sha256": "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45"
   }
 }

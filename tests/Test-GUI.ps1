@@ -67,12 +67,12 @@ foreach($mode in 'full','guidance','none'){
  $saved=Invoke-AC8GuiAction Save $package $game $steam $mode
  if(!$saved.Success -or (Read-FeatureSettings (Join-Path $package 'features.ini')).MissileMode -ne $mode){throw 'GUI preset round trip failed'}
 }
-$result=Invoke-AC8GuiAction Save $package $game $steam custom -MissileOptions @('damage','speed') -ExtraModsEnabled $true
+$result=Invoke-AC8GuiAction Save $package $game $steam custom -MissileOptions @('damage','speed')
 $custom=Read-FeatureSettings (Join-Path $package 'features.ini')
-if(!$result.Success -or ($custom.Options -join ',') -ne 'speed,damage' -or !$custom.ExtraModsEnabled -or $custom.ExpectedFields -ne 51){throw 'GUI custom selection failed'}
-Expect-Code {Invoke-AC8GuiAction Start $package $game $steam custom -MissileOptions @('speed','damage')} 'UNSAVED'
-Expect-Code {Invoke-AC8GuiAction Start $package $game $steam none -ExtraModsEnabled $true} 'UNSAVED'
-Pass 'GUI selection and extra-mod opt-in round trip, unsaved changes refused'
+if(!$result.Success -or ($custom.Options -join ',') -ne 'speed,damage' -or $custom.ExtraModsEnabled -or $custom.ExpectedFields -ne 51){throw 'GUI custom selection failed'}
+Expect-Code {Invoke-AC8GuiAction Start $package $game $steam custom -MissileOptions @('speed')} 'UNSAVED'
+Expect-Code {Invoke-AC8GuiAction Start $package $game $steam none} 'UNSAVED'
+Pass 'GUI selection round trip, unsaved changes refused'
 $beforeConfig=Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw
 $caught=$false;try{Invoke-AC8GuiAction Save $package $game $steam 'invalid'}catch{if($_.FullyQualifiedErrorId -ne 'ParameterArgumentValidationError,Invoke-AC8GuiAction' -or $_.Exception.ParameterName -ne 'MissileMode'){throw};$caught=$true}
 if(!$caught -or (Get-Content -LiteralPath (Join-Path $package 'features.ini') -Raw) -ne $beforeConfig){throw 'Invalid missile mode mutated configuration'}
@@ -95,12 +95,17 @@ foreach($name in $names){if([Convert]::ToBase64String([IO.File]::ReadAllBytes((J
 if(@(Get-ChildItem -LiteralPath $package -Filter '*.tmp').Count){throw 'Temporary config files leaked'}
 Pass 'partial save failure restores all original settings including empty files'
 $ue=Join-Path $w64 'ue4ss';New-Item -ItemType Directory -Path $ue | Out-Null
+$manual=Join-Path $ue 'Mods/OperationPainter/Scripts'
+[void][IO.Directory]::CreateDirectory($manual)
+[IO.File]::WriteAllText((Join-Path $manual 'main.lua'),'keep')
+if(@(Get-AC8Residuals $game $package).Count){throw 'Passive mod flagged as residual'}
 Set-Content -LiteralPath (Join-Path $ue 'AC8SourceInit-owner.txt') -Value ([guid]::NewGuid().ToString())
 Expect-Code {Invoke-AC8GuiAction Recover $package $game $steam 'none'} 'CONFIRM_REQUIRED'
 if(!(Test-Path -LiteralPath $ue)){throw 'Unconfirmed recovery mutated files'}
 Pass 'recovery requires explicit confirmation'
 $result=Invoke-AC8GuiAction Recover $package $game $steam 'none' $true
-if(!$result.Success -or (Test-Path -LiteralPath $ue)){throw 'GUI recovery failed'}
+if(!$result.Success -or (Test-Path (Join-Path $ue 'AC8SourceInit-owner.txt'))){throw 'GUI recovery failed'}
+if([IO.File]::ReadAllText((Join-Path $manual 'main.lua')) -ne 'keep'){throw 'Manual mod lost'}
 Pass 'confirmed recovery uses verified cleanup core'
 $ps=[PowerShell]::Create()
 try{

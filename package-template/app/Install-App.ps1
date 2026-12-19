@@ -31,7 +31,7 @@ try{
    if(![IO.File]::Exists([IO.Path]::Combine($import,'MouseAim-Settings.ini'))){Stop-AC8App 'IMPORT_SOURCE' ('这里不是 AC8 Integrated 便携版：'+$import)}
    if([IO.File]::Exists([IO.Path]::Combine($import,'active-session.json'))){Stop-AC8App 'PORTABLE_SESSION' ('便携版还有未完成的游戏会话：'+$import) '请先用便携版完成清理（正常退出游戏，或运行其中的 Cleanup-Offline.cmd），再运行安装程序。'}
    Write-Host ('找到正在使用的便携版：'+$import)
-   if(!$Yes -and !$ImportFrom -and (Read-Host '直接回车导入它的设置、键位、路径和附加 Mod（原文件不改动）；输入 N 不导入') -ieq 'N'){$import=''}
+   if(!$Yes -and !$ImportFrom -and (Read-Host '直接回车导入它的设置、键位、路径（原文件不改动）；输入 N 不导入') -ieq 'N'){$import=''}
   }
  }
  Write-Host '正在校验并安装…'

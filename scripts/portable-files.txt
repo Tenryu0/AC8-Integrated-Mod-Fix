@@ -11,9 +11,6 @@ CreeperUX-Theme.ps1
 Disable-Mod.cmd
 Discover-Installations.ps1
 Enable-Mod.cmd
-ExtraMods-GUI.ps1
-ExtraMods-GUI.xaml
-ExtraMods-Settings.ps1
 FILES.sha256
 Feature-Settings.ps1
 Gui-Core.ps1
@@ -51,7 +48,6 @@ app/AC8.ico
 docs/CAMERA-CONTEXT.md
 docs/CLEANUP.md
 docs/CUSTOM-KEYBINDINGS.md
-docs/EXTRA-MODS.md
 docs/GUI-PREVIEW.md
 docs/HELMET-SELECTION.md
 docs/IN-GAME-SETTINGS.md
@@ -145,7 +141,6 @@ tools/model_control_summary.py
 tools/online_learning_summary.py
 tools/shadow_generalization.py
 tools/shadow_model_v2.py
-ue4ss-mods/README.txt
 ui/creeperux/SOURCE.json
 ui/creeperux/fonts/OFL-Chakra-Petch.txt
 ui/creeperux/fonts/OFL-Share-Tech-Mono.txt
