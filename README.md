@@ -153,3 +153,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Recover-Cleanup.ps1 -U
 以 [CreeperUX 原版 v2.5.3](https://github.com/CreeperUX/AC8-Integrated-Mod/releases/tag/v2.5.3) 为基础。感谢 [andyraptor007](https://github.com/CreeperUX/AC8-Integrated-Mod/issues/13) 提供 Build 26581806 兼容资料与实机记录，感谢 FletcherMiya、bakasayaka 及社区贡献者。Tenryu0 主导维护与验收，OpenAI Codex 与 Antigravity 辅助开发、自动化测试与文档整理。
 
 [MIT 许可证](LICENSE) · [第三方组件与许可](THIRD_PARTY_NOTICES.md) · [改动记录](CHANGELOG.md)
+
+## 许可范围
+
+以提交 `3005fd05d153356e31d16f031a80203f175132e4` 为界，此后由 Tenryu0 新增且独立享有版权的原创内容适用 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE-MITNC)。第 2 条排除 Anthropic 等指定主体，并保留独立用户为自身目的选择工具的权利。此前版本、上游代码、第三方贡献、游戏资源及其原有授权保持不变。

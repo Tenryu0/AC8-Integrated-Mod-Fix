@@ -139,3 +139,7 @@ Detailed guides: [Installation & Removal](docs/en/INSTALL.md) · [Keys](docs/en/
 Based on [CreeperUX v2.5.3](https://github.com/CreeperUX/AC8-Integrated-Mod/releases/tag/v2.5.3). Thanks to [andyraptor007](https://github.com/CreeperUX/AC8-Integrated-Mod/issues/13) for Build 26581806 compatibility data, and to FletcherMiya, bakasayaka, and other contributors. Maintained by Tenryu0, with development, automated testing, and documentation assistance from OpenAI Codex and Antigravity.
 
 [MIT License](LICENSE) · [Third-Party Notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md)
+
+## License scope
+
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE-MITNC) applies to new original contributions solely owned by Tenryu0 introduced after commit `3005fd05d153356e31d16f031a80203f175132e4`. Section 2 excludes Anthropic and other defined parties while preserving independent users’ choice of tools for their own purposes. Prior versions, upstream code, third-party contributions and game assets retain their existing terms.
