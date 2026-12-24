@@ -1,12 +1,12 @@
 {
-  "version": "2.6.0.0",
+  "version": "2.6.0.1",
   "status": "community-maintained",
   "edition": "Community Maintained Edition",
-  "game_build": "27079173",
-  "game_sha256": "88BD981083B34E13BE817815C8F708E284FBDF2CA66E2E881DE3DF20362D51D1",
+  "game_build": "27524536",
+  "game_sha256": "B44172256587EC1C297AE4984575483CF834CE06B716F1B36A64C5805E4B1634",
   "steam_app_id": 2288340,
-  "native_controller_version": "2.6.0.0 (WAR 13.8)",
-  "functional_baseline": "2.5.4.2",
+  "native_controller_version": "2.6.0.1 (WAR 13.8)",
+  "functional_baseline": "2.6.0.0",
   "release_approved": false,
   "control_modes": {
     "0": "PEACE (CLASSIC 2.0, unchanged)",
@@ -19,6 +19,7 @@
     "5": 3
   },
   "supported_game_builds": {
+    "27524536": "B44172256587EC1C297AE4984575483CF834CE06B716F1B36A64C5805E4B1634",
     "27079173": "88BD981083B34E13BE817815C8F708E284FBDF2CA66E2E881DE3DF20362D51D1",
     "26581806": "388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F",
     "26002268": "3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2",

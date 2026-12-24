@@ -1,12 +1,13 @@
 ﻿param([Parameter(Mandatory=$true)][string]$PackageRoot,[string]$RuntimeArchive)
 $ErrorActionPreference='Stop'
 
-$releaseVersion='2.6.0.0'
+$releaseVersion='2.6.0.1'
 $gameDigests=[ordered]@{
  '25201480'='51510E2A520565DBE81FB0D569E95CD4393077ACAAA859371489B80B8128829F'
  '26002268'='3E47FD42858D1F2B81E59D7F57394A014C0EB6AAF4C02EE3DA351B6A42936BE2'
  '26581806'='388CF1CD0E9EF5C4ED3D447451C3E203DC3BF93AABB93E23948C1D5DF0AE608F'
  '27079173'='88BD981083B34E13BE817815C8F708E284FBDF2CA66E2E881DE3DF20362D51D1'
+ '27524536'='B44172256587EC1C297AE4984575483CF834CE06B716F1B36A64C5805E4B1634'
 }
 $upstreamDllHash='5AF00958DC3BA4C5C1D670C6BE36C2A7FA0BC7F6787A646FE91A31F31ECC361A'
 $dllPath='Game/Binaries/Win64/ue4ss/Mods/AC8MouseAim/Scripts/ac8_mouse_aim_010.dll'
@@ -43,7 +44,7 @@ $metadata=Get-Content -LiteralPath $metadataPath -Raw -Encoding UTF8 | ConvertFr
 $gate=Get-Content -LiteralPath (Join-Path $source 'validation-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if($gate.nativeControllerVersion -ne $releaseVersion -or $gate.gameBuild -ne $metadata.game_build -or
    $metadata.edition -ne 'Community Maintained Edition' -or $metadata.version -ne $releaseVersion -or $metadata.release_channel -ne 'community-portable' -or
-   $metadata.game_build -ne '27079173' -or $metadata.game_sha256 -ne $gameDigests['27079173'] -or $metadata.steam_app_id -ne 2288340){
+   $metadata.game_build -ne '27524536' -or $metadata.game_sha256 -ne $gameDigests['27524536'] -or $metadata.steam_app_id -ne 2288340){
  throw 'Packaged release identity does not match the community target.'
 }
 foreach($build in $gameDigests.Keys){
@@ -147,7 +148,7 @@ try {
  [IO.File]::WriteAllText($steam,'Steam fixture, never run.')
  [IO.File]::WriteAllBytes($save,[byte[]](0,64,255,1,128))
  $exeDigest=Get-RealDigest $exe;$saveDigest=Get-RealDigest $save
- Set-Content -LiteralPath (Join-Path $steamRoot 'steamapps/appmanifest_2288340.acf') -Encoding ASCII -Value '"AppState" { "appid" "2288340" "installdir" "Fixture AC8" "buildid" "27079173" }'
+ Set-Content -LiteralPath (Join-Path $steamRoot 'steamapps/appmanifest_2288340.acf') -Encoding ASCII -Value '"AppState" { "appid" "2288340" "installdir" "Fixture AC8" "buildid" "27524536" }'
  $env:LOCALAPPDATA=$appData
  $env:ProgramFiles=$fixture
  ${env:ProgramFiles(x86)}=$fixture
@@ -176,7 +177,7 @@ try {
  if($null -ne (Get-AC8GameBuild $exe) -or $null -ne (Get-AC8GameBuild (Join-Path $win64 'missing.exe'))){throw 'Unknown or missing executable was accepted.'}
  Assert-Refusal {Invoke-AC8GuiAction -Action Check -Root $package -GamePath $game -SteamPath $steam} -Code GAME_BUILD
  Assert-Refusal {& (Join-Path $package 'Setup.ps1')} -Code GAME_BUILD
- $fixtureState.GameDigest=$gameDigests['27079173']
+ $fixtureState.GameDigest=$gameDigests['27524536']
  $discovered=Find-AC8Installations -GamePath '' -SteamPath ''
  if($discovered.GamePath -ne $game -or $discovered.SteamPath -ne $steam){throw 'Steam did not discover the fixture AppID and installation directory.'}
  & (Join-Path $package 'Setup.ps1')
@@ -191,7 +192,7 @@ try {
  & (Join-Path $package 'Launch-Offline.ps1') -CheckOnly
  $fixtureState.GameDigest='0'*64
  Assert-Refusal {& (Join-Path $package 'Launch-Offline.ps1') -CheckOnly} 'build mismatch'
- $fixtureState.GameDigest=$gameDigests['27079173']
+ $fixtureState.GameDigest=$gameDigests['27524536']
  Assert-CleanSharedState
  Write-Host 'PASS all executable digests, unknown game refusal, Steam discovery, persistent shared UE4SS setup and read-only preflight'
 

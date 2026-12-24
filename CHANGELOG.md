@@ -1,3 +1,11 @@
+## 2.6.0.1 — Community Maintained Edition
+
+- **新游戏版本适配**：新增 2026 年 12 月 24 日 Steam Build 27524536（`AceCombat8.exe` SHA-256 `B44172256587EC1C297AE4984575483CF834CE06B716F1B36A64C5805E4B1634`，PE `0x6B25F8F8` / `0x2047F000`）的游戏识别、F2 头瞄与 F3 相机原生版本表记录；保留 27079173、26581806、26002268 与 25201480 支持，继续拒绝未知游戏版本。主飞控动态指纹、飞控算法（WAR 13.8 / PEACE 2.0）、导弹增强与 UE4SS 4.0.0 桥接逻辑保持不变。
+- **GUI 帮助与文档重写**：在现有图形界面右上角工具栏补充 **「帮助 / FAQ」** 按钮（不改动原有两列与状态卡布局），集中解答内置管理器去向、第三方 MOD 存放位置、小版本更新与卸载边界；在中英文 README、包内说明与安装指南中新增独立一级章节解释自 v2.6.0.0 起移除内置 MOD 管理器的原因，并按最终成品结构重写首次安装、第三方 MOD（含 Operation Painter、Better Su-30SM SP Weapons、三角翼武装重做实例）、v2.5.x 迁移、v2.6.0.0 小版本更新与停用/卸载/恢复教程。
+- **沿用自 v2.6.0.0 的管理方式**：本版继续沿用自 v2.6.0.0 起确立的无内置第三方 MOD 管理器与持久共享 UE4SS 4.0.0 架构（该变更始于 v2.6.0.0，并非本次新增）。
+- **New game build support**: Added Steam Build 27524536 (Dec 24, 2026 update) recognition and native F2 HMD / F3 camera build-table entries while preserving Builds 27079173, 26581806, 26002268, and 25201480 and refusing unknown builds. Flight control algorithms (WAR 13.8 / PEACE 2.0), missile options, and UE4SS 4.0.0 bridge logic remain unchanged.
+- **GUI Help / FAQ & rewritten guides**: Added a compact **帮助 / FAQ** dialog entry to the existing GUI header without altering the layout, added top-level Chinese and English sections explaining why the built-in mod manager was removed (carried forward since v2.6.0.0), and rewrote first-time setup, third-party mod installation (with real Operation Painter, Better Su-30SM SP Weapons, and Delta Wing Armament Overhaul examples), v2.5.x migration, v2.6.0.0 updating, and disable/uninstall/recovery guides against the actual portable package.
+
 ## 2.6.0.0 — Community Maintained Edition
 
 - 正式统一目标运行库为官方 UE4SS 4.0.0（停止 3.0.1-1152 单独分支维护，但兼容复用用户游戏目录内已安装的官方 3.0.1-1152 或导出接口匹配的兼容运行库，不覆盖、不降级）。

@@ -44,6 +44,9 @@ int main(){
  assert(season_two&&season_two->vtable==0xC9E94E0&&season_two->update==0x70BB590);
  const auto* december=camera_build_for(0x6B0FA083,0x217A4000);
  assert(december&&december->vtable==0xC9DE080&&december->update==0x70B4480);
+ const auto* dec24=camera_build_for(0x6B25F8F8,0x2047F000);
+ assert(dec24&&dec24->vtable==0xC9DE080&&dec24->update==0x70B4480&&dec24->cache==0x48ED0F0&&dec24->actor==0x3FC9EA0&&dec24->check_live_layout);
+ assert(!camera_build_for(0x6B25F8F8,0x217A4000));
  assert(season_two->cache==0x48F1170&&season_two->actor==0x3FCD550&&season_two->check_live_layout);
  assert(!camera_build_for(0x6AF3D2BA,0x215A2000));
  assert(!camera_build_for(0x6AD2D0A7,0x2195A000)&&!camera_build_for(0,0)&&camera_vtable_rva==0xC9D3160);

@@ -73,7 +73,7 @@ if($validation.deploymentAllowed -ne $true){throw 'Candidate is gated off. No ga
 if(Test-Path -LiteralPath $statePath){Stop-AC8Problem 'OLD_SESSION' '上一次运行尚未完成清理。' '正常关闭游戏后运行 Cleanup-Offline.cmd，再从 Steam 或 Start.cmd 启动。'}
 if(Get-Process -Name AceCombat8 -ErrorAction SilentlyContinue){throw 'Game is already running.'}
 if(!(Get-Process -Name steam -ErrorAction SilentlyContinue)){throw 'Start Steam first.'}
-if(!(Get-AC8GameBuild $exe)){throw 'Game build mismatch. Supported builds: 25201480, 26002268, 26581806 and 27079173.'}
+if(!(Get-AC8GameBuild $exe)){throw 'Game build mismatch. Supported builds: 25201480, 26002268, 26581806, 27079173 and 27524536.'}
 $conflicts=@(Get-AC8Residuals $gameRoot $root)
 if($conflicts.Count){Stop-AC8Problem 'LOADER_CONFLICT' ('运行库或飞控文件冲突：'+($conflicts -join ', ')) '请核对版本及文件归属，保留第三方文件。'}
 $payloadRoot=[IO.Path]::GetFullPath((Join-Path $root 'payload'))

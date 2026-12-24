@@ -22,7 +22,7 @@ $script:themeMode=$Theme
 Set-CreeperUXTheme $window $script:themeMode
 Set-AC8WindowIcon $window
 $script:controls=@{}
-foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Save','Start','CopyOption','LaunchOption','Recover','OpenLogs','StatusTitle','StatusMessage','StatusCard','BusyBar','PreviewRoot','ThemeToggle','StatusMark','ModeDescription','Detect','GameCandidates','SteamCandidates','PackageVersion','DisableMod','EnableMod','Keybindings','FlightRecording','MouseOnly','GuidanceOnly','FullInstall','FeatureGrid','PresetButtons'){
+foreach($name in 'GamePath','SteamPath','BrowseGame','BrowseSteam','Check','Save','Start','CopyOption','LaunchOption','Recover','OpenLogs','StatusTitle','StatusMessage','StatusCard','BusyBar','PreviewRoot','ThemeToggle','HelpFaq','StatusMark','ModeDescription','Detect','GameCandidates','SteamCandidates','PackageVersion','DisableMod','EnableMod','Keybindings','FlightRecording','MouseOnly','GuidanceOnly','FullInstall','FeatureGrid','PresetButtons'){
  $script:controls[$name]=$window.FindName($name)
  if(!$script:controls[$name]){throw "缺少界面控件 $name"}
 }
@@ -124,6 +124,7 @@ $script:controls.ThemeToggle.Add_Click({
  Set-CreeperUXTheme $window $script:themeMode
  $script:controls.ThemeToggle.Content=if($script:themeMode -eq 'dark'){'切换浅色'}else{'切换深色'}
 })
+$script:controls.HelpFaq.Add_Click({[void](Show-CreeperUXHelpDialog $window)})
 $script:controls.BrowseGame.Add_Click({
  $dialog=New-Object System.Windows.Forms.FolderBrowserDialog
  $dialog.Description='选择 AC8 游戏文件夹（根目录或 Win64 均可）';$dialog.ShowNewFolderButton=$false
@@ -203,6 +204,10 @@ if($SmokeTest){
   if($window.Resources['CxBg'].Color.ToString() -ne $expected){throw 'Theme background differs from kit token'}
  }
  $script:controls.ThemeToggle.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+ $helpDlg=Show-CreeperUXHelpDialog $window -PassThru
+ $helpTexts=@($helpDlg.Content.Children[1].Content.Children | ForEach-Object {$_.Text}) -join "`n"
+ foreach($kw in '内置 MOD 管理器去哪了','第三方 MOD 放哪里','更新飞控要不要重装','卸载飞控会删掉什么'){if($helpTexts -notmatch [regex]::Escape($kw)){throw "Help dialog missing FAQ topic: $kw"}}
+ $helpDlg.Close()
  foreach($key in 'CxDisplay','CxMono'){
   $typeface=[Windows.Media.Typeface]::new($window.Resources[$key],[Windows.FontStyles]::Normal,[Windows.FontWeights]::Normal,[Windows.FontStretches]::Normal)
   $glyph=$null

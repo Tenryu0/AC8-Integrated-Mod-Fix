@@ -42,7 +42,7 @@ class ReportTests(unittest.TestCase):
         patterns, tables, hashes = load_profiles()
         self.assertEqual(hashes[BASELINE], ISSUE_IDENTITY['sha256'])
         self.assertEqual(tables[analysis.BASE_KEY], {k: v for k, v in ISSUE_RVAS.items() if k != 'yaw'})
-        self.assertEqual(len(tables), 4)
+        self.assertEqual(len(tables), 5)
         self.assertEqual(patterns['yaw'].mask.count(0), 212)
         self.assertEqual(patterns['yaw'].mask.count(255), 2111)
         self.assertEqual({k: len(v.code) for k, v in patterns.items()},

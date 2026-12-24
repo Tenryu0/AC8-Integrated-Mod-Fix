@@ -1,7 +1,8 @@
-AC8 Integrated Mod v2.6.0.0 实机反馈（UE4SS 4.0.0）
+AC8 Integrated Mod v2.6.0.1 实机反馈（UE4SS 4.0.0 · Steam Build 27524536）
 
 Windows 版本：
 Steam Build ID（如能核对，也请提供 EXE SHA-256）：
+安装路线（首次安装 / 从 v2.5.x 迁移 / 从 v2.6.0.0 更新）：
 共享 UE4SS 状态（首次自动安装 4.0.0 / 复用已有兼容版）及手动安装的第三方 MOD：
 启动耗时感受（待查事项记录）：
 任务、机型、复现位置：

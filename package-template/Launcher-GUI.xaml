@@ -40,7 +40,7 @@
     <StackPanel Orientation="Horizontal"><Border Width="3" Background="{DynamicResource CxAccentMark}" Margin="0,0,10,0"/><TextBlock Text="AC8 / COMMUNITY MAINTAINED EDITION" FontFamily="{DynamicResource CxDisplay}" FontSize="17" Foreground="{DynamicResource CxText}"/></StackPanel>
     <TextBlock Text="游戏安装与维护" FontSize="22" FontWeight="SemiBold" Margin="0,10,0,6"/>
     <TextBlock Text="连接 Steam，设置离线单人鼠标飞控。" Foreground="{DynamicResource CxMuted}"/>
-   </StackPanel><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"><Border Background="{DynamicResource CxRaised}" BorderBrush="{DynamicResource CxLine}" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,8,0"><TextBlock x:Name="PackageVersion" Text="社区独立维护版" FontSize="12" Foreground="{DynamicResource CxMuted}"/></Border><Button x:Name="ThemeToggle" Content="切换浅色" AutomationProperties.Name="切换深色或浅色主题"/></StackPanel></Grid>
+   </StackPanel><StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"><Border Background="{DynamicResource CxRaised}" BorderBrush="{DynamicResource CxLine}" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,8,0"><TextBlock x:Name="PackageVersion" Text="社区独立维护版" FontSize="12" Foreground="{DynamicResource CxMuted}"/></Border><Button x:Name="HelpFaq" Content="帮助 / FAQ" Margin="0,0,8,0" AutomationProperties.Name="查看帮助与常见问题" ToolTip="查看第三方 MOD 管理方式、存放位置、升级与卸载说明"/><Button x:Name="ThemeToggle" Content="切换浅色" AutomationProperties.Name="切换深色或浅色主题"/></StackPanel></Grid>
   </Border>
   <Grid Grid.Row="1">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

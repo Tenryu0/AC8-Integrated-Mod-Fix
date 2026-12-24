@@ -3,6 +3,6 @@
   "candidateOnly": true,
   "releaseAccepted": false,
   "scope": "Community Maintained Edition (UE4SS 4.0.0 Shared Runtime Candidate). Offline single-player only.",
-  "nativeControllerVersion": "2.6.0.0",
-  "gameBuild": "27079173"
+  "nativeControllerVersion": "2.6.0.1",
+  "gameBuild": "27524536"
 }
