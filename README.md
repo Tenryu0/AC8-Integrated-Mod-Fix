@@ -364,3 +364,7 @@
 本项目基于 [CreeperUX v2.5.3](https://github.com/CreeperUX/AC8-Integrated-Mod/releases/tag/v2.5.3) 开发，由 Tenryu0 独立维护，与原作者官方发布无关。感谢 [andyraptor007](https://github.com/CreeperUX/AC8-Integrated-Mod/issues/13) 提供的 Build 26581806 兼容数据，感谢 FletcherMiya、bakasayaka 等上游与社区贡献者；OpenAI Codex 与 Antigravity 协助了代码维护、自动化测试与文档编写。
 
 许可信息见 [MIT 许可](LICENSE)、[第三方组件与署名](THIRD_PARTY_NOTICES.md) 与 [更新日志](CHANGELOG.md)。
+
+## 许可范围
+
+以提交 `3005fd05d153356e31d16f031a80203f175132e4` 为界，此后由 Tenryu0 新增且独立享有版权的原创内容适用 [MIT + NO CLAUDE (MITNC-1.0)](LICENSE-MITNC)。第 2 条排除 Anthropic 等指定主体，并保留独立用户为自身目的选择工具的权利。此前版本、上游代码、第三方贡献、游戏资源及其原有授权保持不变。
